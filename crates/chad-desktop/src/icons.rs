@@ -53,6 +53,11 @@ pub const BOLD: &str = "bold";
 /// shadows text or emoji. Also adds the [`BOLD`] family: Ubuntu Bold (egui's
 /// text is Ubuntu Light) ahead of the same fallbacks.
 pub fn install(ctx: &egui::Context) {
+    ctx.set_fonts(fonts());
+}
+
+/// The font definitions [`install`] sets.
+pub fn fonts() -> egui::FontDefinitions {
     use egui::{FontData, FontFamily};
     use std::sync::Arc;
     let mut fonts = egui::FontDefinitions::default();
@@ -73,7 +78,7 @@ pub fn install(ctx: &egui::Context) {
     let mut bold = proportional.clone();
     bold.insert(0, "ubuntu-bold".into());
     fonts.families.insert(FontFamily::Name(BOLD.into()), bold);
-    ctx.set_fonts(fonts);
+    fonts
 }
 
 pub trait Tip {

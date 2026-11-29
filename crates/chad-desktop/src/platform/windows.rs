@@ -359,3 +359,11 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
     }
     0
 }
+
+/// Shows `dir` in Explorer.
+pub fn open_folder(dir: std::path::PathBuf) {
+    let _ = std::fs::create_dir_all(&dir);
+    if let Err(e) = std::process::Command::new("explorer").arg(&dir).spawn() {
+        tracing::warn!("couldn't show {}: {e}", dir.display());
+    }
+}

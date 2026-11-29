@@ -19,3 +19,7 @@ impl Tray {
 
     pub fn set(&self, _unread: bool, _mentions: u32) {}
 }
+
+pub fn open_folder(dir: std::path::PathBuf) {
+    tracing::info!("themes folder: {}", dir.display());
+}

@@ -497,6 +497,7 @@ impl App {
             .unwrap_or_default();
         icons::install(&cc.egui_ctx);
         screen::install(cc);
+        crate::theme::watch(&cc.egui_ctx, data_dir.join("themes"));
         settings.apply(&cc.egui_ctx);
         voice.set_settings(settings.audio.clone());
         for (id, v) in &settings.volumes {
@@ -1006,13 +1007,14 @@ fn mention_badge(ui: &egui::Ui, center: egui::Pos2, n: u32) {
     let w = 16.0f32.max(8.0 + 7.0 * text.len() as f32);
     let rect = egui::Rect::from_center_size(center, vec2(w, 16.0));
     let p = ui.painter();
-    p.rect_filled(rect, 8.0, Color32::from_rgb(237, 66, 69));
+    let c = crate::theme::colors(ui.ctx());
+    p.rect_filled(rect, 8.0, c.unread);
     p.text(
         rect.center(),
         Align2::CENTER_CENTER,
         text,
         FontId::proportional(11.0),
-        Color32::WHITE,
+        c.on_accent,
     );
 }
 
@@ -1113,6 +1115,9 @@ impl eframe::App for App {
     /// notifications and "Show" still get through.
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.poll(ctx);
+        if crate::theme::reloaded(ctx) {
+            self.settings.apply(ctx);
+        }
         // The overlay is drawn in `ui`, which doesn't run while the window is
         // minimized or behind the game, unless asked. The ask holds for the
         // next frame, so there has to be one: while hidden, that's 10 a second.

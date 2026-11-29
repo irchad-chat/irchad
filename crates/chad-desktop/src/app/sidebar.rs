@@ -109,7 +109,7 @@ impl App {
                 }
                 _ => {
                     let fill = if selected {
-                        Color32::from_rgb(88, 101, 242)
+                        crate::theme::colors(ui.ctx()).accent
                     } else {
                         ui.visuals().widgets.inactive.bg_fill
                     };
@@ -360,9 +360,9 @@ impl App {
         let shown = chatlog::shown(&self.view.nets[ni].profiles, &own).to_owned();
         ui.add_space(4.0);
         let (dot, color) = if self.away_sent {
-            (icons::MOON, voice::AWAY)
+            (icons::MOON, crate::theme::colors(ui.ctx()).away)
         } else {
-            ("●", voice::ONLINE)
+            ("●", crate::theme::colors(ui.ctx()).online)
         };
         let name = RichText::new(if shown == own {
             own.clone()
@@ -504,8 +504,8 @@ impl App {
                         }
                         if kind == BufferKind::Dm {
                             let (dot, color, t) = match (b.info.online, b.info.away) {
-                                (Some(true), false) => ("●", voice::ONLINE, "Online"),
-                                (Some(true), true) => ("◐", voice::AWAY, "Away"),
+                                (Some(true), false) => ("●", crate::theme::colors(ui.ctx()).online, "Online"),
+                                (Some(true), true) => ("◐", crate::theme::colors(ui.ctx()).away, "Away"),
                                 _ => ("○", ui.visuals().weak_text_color(), "Offline"),
                             };
                             atoms.push_left(RichText::new(dot).color(color));
@@ -548,7 +548,7 @@ impl App {
                             );
                             let mut icon = RichText::new(icons::SPEAKER_HIGH).size(16.0);
                             if !b.voice.is_empty() {
-                                icon = icon.color(voice::ONLINE);
+                                icon = icon.color(crate::theme::colors(ui.ctx()).online);
                             }
                             let join = egui::Button::new(icon);
                             if ui.put(at, join).tip("Join voice").clicked() {

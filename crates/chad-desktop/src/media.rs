@@ -426,7 +426,7 @@ impl Media {
             Some(Prev::Ready(p)) => p.clone(),
             Some(Prev::Loading | Prev::Failed) => return,
         };
-        let accent = Color32::from_rgb(88, 101, 242);
+        let accent = crate::theme::colors(ui.ctx()).accent;
         egui::Frame::group(ui.style())
             .stroke(egui::Stroke::new(
                 1.0,

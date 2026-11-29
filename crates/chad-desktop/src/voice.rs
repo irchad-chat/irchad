@@ -16,15 +16,9 @@ use crate::media::Media;
 use crate::platform::ptt::{Action, Ptt, PttBind, PttStatus, keymap};
 use crate::settings::{self, Settings};
 
-pub const SPEAKING: Color32 = Color32::from_rgb(35, 165, 90);
-pub const ONLINE: Color32 = SPEAKING;
-pub const AWAY: Color32 = Color32::from_rgb(240, 178, 50);
 /// A voice member's avatar, and the speaking ring drawn inside its edge.
 const AVATAR: f32 = 24.0;
 const RING: f32 = 2.0;
-const DANGER: Color32 = Color32::from_rgb(218, 55, 60);
-/// Whispers, to tell them from talking to everyone.
-const WHISPER: Color32 = Color32::from_rgb(160, 130, 235);
 
 /// The core decides when to join and leave; this connects.
 pub struct Glue(pub Voice);
@@ -82,12 +76,13 @@ pub fn panel(
     audio: &mut AudioSettings,
     streaming: bool,
 ) -> Option<PanelAction> {
+    let colors = crate::theme::colors(ui.ctx());
     let call = voice.call();
     let (text, color, channel) = match state {
         VoiceState::Connected { channel } if call.as_ref().is_some_and(|c| c.reconnecting) => {
             ("Reconnecting…", ui.visuals().warn_fg_color, channel)
         }
-        VoiceState::Connected { channel } => ("Voice connected", SPEAKING, channel),
+        VoiceState::Connected { channel } => ("Voice connected", colors.online, channel),
         VoiceState::Connecting { channel } => ("Connecting…", ui.visuals().warn_fg_color, channel),
         VoiceState::Idle => return None,
     };
@@ -98,9 +93,9 @@ pub fn panel(
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if let Some(c) = &call {
                 let (dot, tip) = match c.quality {
-                    Quality::Excellent => (SPEAKING, "Excellent connection"),
-                    Quality::Good => (AWAY, "Good connection"),
-                    Quality::Poor | Quality::Lost => (DANGER, "Poor connection"),
+                    Quality::Excellent => (colors.online, "Excellent connection"),
+                    Quality::Good => (colors.away, "Good connection"),
+                    Quality::Poor | Quality::Lost => (colors.danger, "Poor connection"),
                     Quality::Unknown => (Color32::GRAY, "Measuring…"),
                 };
                 if let Some(rtt) = c.rtt_ms {
@@ -156,7 +151,7 @@ pub fn panel(
                 icons::BROADCAST
             )
         };
-        ui.label(RichText::new(text).small().color(DANGER));
+        ui.label(RichText::new(text).small().color(colors.danger));
     }
     if voice.sharing() {
         let watchers = call
@@ -171,7 +166,7 @@ pub fn panel(
                     icons::EYE
                 ))
                 .small()
-                .color(SPEAKING),
+                .color(colors.speaking),
             );
             if ui
                 .small_button("Preview")
@@ -182,7 +177,7 @@ pub fn panel(
             }
             if streaming
                 && ui
-                    .small_button(RichText::new("Copy link").color(DANGER))
+                    .small_button(RichText::new("Copy link").color(colors.danger))
                     .on_hover_text("Anyone with the link can watch. Stop sharing to end it.")
                     .clicked()
             {
@@ -282,9 +277,9 @@ pub fn panel(
         let leave = egui::Button::new(
             RichText::new(icons::PHONE_DISCONNECT)
                 .size(16.0)
-                .color(Color32::WHITE),
+                .color(colors.on_accent),
         )
-        .fill(DANGER);
+        .fill(colors.danger);
         if ui.add(leave).tip("Disconnect").clicked() {
             action = Some(PanelAction::Leave);
         }
@@ -375,6 +370,7 @@ pub fn members(
     screen_volumes: &mut HashMap<String, f32>,
     whisper_to: &mut Vec<String>,
 ) -> Option<(String, bool)> {
+    let colors = crate::theme::colors(ui.ctx());
     let mut watch = None;
     let dark = ui.visuals().dark_mode;
     // `note`: whispering, or on the whisper list. `reserve`: width kept free on
@@ -395,7 +391,11 @@ pub fn members(
                 media.avatar(ui, r.shrink(RING), &name, avatar.as_ref(), auto);
                 if speaking {
                     let radius = (AVATAR - RING) / 2.0;
-                    let ring = if whispering { WHISPER } else { SPEAKING };
+                    let ring = if whispering {
+                        colors.whisper
+                    } else {
+                        colors.speaking
+                    };
                     ui.painter().circle_stroke(r.center(), radius, (RING, ring));
                 }
                 let color = chatlog::nick_color(nick, dark);
@@ -429,10 +429,10 @@ pub fn members(
             for p in &call.participants {
                 let listed = whisper_to.contains(&p.identity);
                 let note = match (p.whispering, p.local) {
-                    (true, true) => {
-                        Some(RichText::new(format!("whispering to {targets}")).color(WHISPER))
-                    }
-                    (true, false) => Some(RichText::new("whispering to you").color(WHISPER)),
+                    (true, true) => Some(
+                        RichText::new(format!("whispering to {targets}")).color(colors.whisper),
+                    ),
+                    (true, false) => Some(RichText::new("whispering to you").color(colors.whisper)),
                     (false, false) if listed => Some(RichText::new("whisper").weak()),
                     _ => None,
                 };
@@ -460,9 +460,12 @@ pub fn members(
                 );
                 if p.sharing {
                     let live = egui::Button::new(
-                        RichText::new("LIVE").small().strong().color(Color32::WHITE),
+                        RichText::new("LIVE")
+                            .small()
+                            .strong()
+                            .color(colors.on_accent),
                     )
-                    .fill(DANGER)
+                    .fill(colors.danger)
                     .small();
                     let tip = if p.local {
                         "Preview your share"
@@ -738,13 +741,14 @@ pub fn volume_slider(ui: &mut egui::Ui, v: &mut f32) -> egui::Response {
 
 /// Input level, with the voice activity threshold marked.
 fn meter(ui: &mut egui::Ui, voice: &Voice, threshold: Option<f32>) {
+    let colors = crate::theme::colors(ui.ctx());
     let (rect, _) = ui.allocate_exact_size(vec2(260.0, 8.0), Sense::hover());
     let x = |db: f32| rect.left() + rect.width() * ((db + 80.0) / 80.0).clamp(0.0, 1.0);
     let p = ui.painter();
     p.rect_filled(rect, 3.0, ui.visuals().extreme_bg_color);
     let level = voice.input_level();
     let fill = if voice.transmitting() {
-        SPEAKING
+        colors.speaking
     } else {
         ui.visuals().weak_text_color()
     };

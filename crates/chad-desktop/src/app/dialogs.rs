@@ -682,8 +682,9 @@ impl App {
                 ui.add_space(8.0);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let label = if self.delete_account { "Delete and leave" } else { "Leave" };
-                    let leave = egui::Button::new(RichText::new(label).color(Color32::WHITE))
-                        .fill(Color32::from_rgb(218, 55, 60));
+                    let c = crate::theme::colors(ui.ctx());
+                    let leave = egui::Button::new(RichText::new(label).color(c.on_accent))
+                        .fill(c.danger);
                     let leave = ui.add(leave).clicked();
                     if ui.button("Cancel").clicked() {
                         close = true;

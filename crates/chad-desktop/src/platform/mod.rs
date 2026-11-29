@@ -30,7 +30,7 @@ mod rpc_windows;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "linux")]
-pub use linux::{Tray, register_scheme, single_instance};
+pub use linux::{Tray, open_folder, register_scheme, single_instance};
 #[cfg(target_os = "linux")]
 mod sandbox_linux;
 #[cfg(target_os = "linux")]
@@ -39,12 +39,12 @@ pub use sandbox_linux::{OpenUrls, downloads, sandbox, sandboxed};
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
-pub use windows::{Tray, autostart, register_scheme, single_instance};
+pub use windows::{Tray, autostart, open_folder, register_scheme, single_instance};
 
 #[cfg(not(any(target_os = "linux", windows)))]
 mod unsupported;
 #[cfg(not(any(target_os = "linux", windows)))]
-pub use unsupported::{Tray, register_scheme, single_instance};
+pub use unsupported::{Tray, open_folder, register_scheme, single_instance};
 
 pub const APP_ID: &str = "party.gentoo.IrChad";
 

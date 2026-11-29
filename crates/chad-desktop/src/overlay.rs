@@ -15,7 +15,6 @@ use serde::{Deserialize, Serialize};
 use crate::chatlog::nick_color;
 use crate::icons;
 use crate::platform::ptt::Combo;
-use crate::voice::SPEAKING;
 
 /// The overlay window, in points; it sits in a corner of the game's.
 pub const SIZE: Vec2 = vec2(380.0, 520.0);
@@ -327,8 +326,11 @@ fn voice_row(ui: &mut egui::Ui, r: &VoiceRow, avatars: &mut Avatars) {
             );
         }
         if r.speaking {
-            ui.painter()
-                .circle_stroke(rect.center(), 9.5, (2.0, SPEAKING));
+            ui.painter().circle_stroke(
+                rect.center(),
+                9.5,
+                (2.0, crate::theme::colors(ui.ctx()).speaking),
+            );
         }
         let (color, strong) = if r.speaking {
             (Color32::from_gray(250), true)

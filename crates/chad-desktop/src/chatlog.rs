@@ -557,7 +557,7 @@ fn row_ui(
         separator(ui, &label, ui.visuals().weak_text_color());
     }
     if unread {
-        separator(ui, "New messages", Color32::from_rgb(237, 66, 69));
+        separator(ui, "New messages", crate::theme::colors(ui.ctx()).unread);
     }
     let header = new_day
         || unread
@@ -790,8 +790,9 @@ fn row_ui(
     );
     let hovered = ui.rect_contains_pointer(rect);
     let highlight = highlights && m.mention && !m.own;
+    let mention = crate::theme::colors(ui.ctx()).mention;
     let fill = if highlight {
-        Color32::from_rgba_unmultiplied(250, 166, 26, if hovered { 40 } else { 25 })
+        mention.gamma_multiply(if hovered { 0.16 } else { 0.1 })
     } else if hovered {
         ui.visuals().faint_bg_color
     } else {
@@ -801,8 +802,7 @@ fn row_ui(
         .set(bg, egui::Shape::rect_filled(rect, 2.0, fill));
     if highlight {
         let bar = Rect::from_min_max(rect.min, egui::pos2(rect.min.x + 2.0, rect.max.y));
-        ui.painter()
-            .rect_filled(bar, 0.0, Color32::from_rgb(250, 166, 26));
+        ui.painter().rect_filled(bar, 0.0, mention);
     }
 }
 
@@ -1133,11 +1133,8 @@ pub fn avatar_with_status(
     );
     let r = rect.width() * 0.16;
     let c = rect.right_bottom() - vec2(r, r) * 0.9;
-    let dot = if away {
-        Color32::from_rgb(0xf0, 0xb2, 0x32)
-    } else {
-        Color32::from_rgb(0x23, 0xa5, 0x5a)
-    };
+    let colors = crate::theme::colors(ui.ctx());
+    let dot = if away { colors.away } else { colors.online };
     let p = ui.painter();
     p.circle_filled(c, r + 2.0, ui.visuals().panel_fill);
     p.circle_filled(c, r, dot);

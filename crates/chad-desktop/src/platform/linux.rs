@@ -269,6 +269,24 @@ impl Tray {
     }
 }
 
+/// Shows `dir` in the file manager, through the OpenURI portal so it works
+/// sandboxed and in Flatpak.
+pub fn open_folder(dir: std::path::PathBuf) {
+    let _ = std::fs::create_dir_all(&dir);
+    tokio::spawn(async move {
+        let f = match std::fs::File::open(&dir) {
+            Ok(f) => f,
+            Err(e) => return tracing::warn!("couldn't open {}: {e}", dir.display()),
+        };
+        let r = ashpd::desktop::open_uri::OpenDirectoryRequest::default()
+            .send(&f)
+            .await;
+        if let Err(e) = r {
+            tracing::warn!("couldn't show {}: {e}", dir.display());
+        }
+    });
+}
+
 #[cfg(test)]
 mod tests {
     #[test]

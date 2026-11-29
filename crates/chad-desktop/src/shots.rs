@@ -184,6 +184,47 @@ fn join_dialog_classic() {
     s.shot("join_dialog_classic");
 }
 
+/// A theme file dropped in the themes folder shows up and applies.
+#[test]
+fn custom_theme() {
+    let mut s = Shots::new(None);
+    let themes = s._dir.path().join("themes");
+    std::fs::create_dir_all(&themes).unwrap();
+    std::fs::write(
+        themes.join("pink.toml"),
+        r##"
+base = "mocha"
+rounding = 0
+spacing = 1.3
+border_width = 1
+colors = { accent = "#ff79c6", text = "#f8f8f2", background = "#282a36", widget = "#44475a" }
+"##,
+    )
+    .unwrap();
+    s.harness.run();
+    s.click("Settings");
+    // The watcher looks every second.
+    for _ in 0..40 {
+        if s.harness.query_by_label("pink").is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        s.harness.run();
+    }
+    s.click("pink");
+    s.shot("settings_custom_theme");
+    std::fs::write(themes.join("pink.toml"), "colors = { text = \"red\" }").unwrap();
+    for _ in 0..40 {
+        if s.harness.query_by_label_contains("isn't a color").is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        s.harness.run();
+    }
+    assert!(s.harness.query_by_label_contains("isn't a color").is_some());
+    s.shot("settings_custom_theme_error");
+}
+
 #[test]
 fn settings() {
     let mut s = Shots::new(None);
