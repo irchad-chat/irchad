@@ -1,7 +1,10 @@
 # Flatpak build of IrChad, for our own release bundle (not Flathub yet: the
 # build needs the network for cargo and webrtc-sys's prebuilt libwebrtc).
-#   flatpak-builder --user --force-clean --repo=repo build packaging/flatpak/party.gentoo.IrChad.yml
-#   flatpak build-bundle repo irchad.flatpak party.gentoo.IrChad
+# From the repo root (builder from Flathub: flatpak install --user flathub org.flatpak.Builder):
+#   flatpak run org.flatpak.Builder --user --install-deps-from=flathub --force-clean --repo=repo \
+#     build-dir packaging/flatpak/party.gentoo.IrChad.yml
+#   flatpak build-bundle --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo \
+#     repo irchad.flatpak party.gentoo.IrChad
 id: party.gentoo.IrChad
 runtime: org.freedesktop.Platform
 runtime-version: '26.08'
@@ -48,8 +51,18 @@ modules:
     sources:
       - type: dir
         path: ../..
+        # Run from the repo root; skip everything the desktop build doesn't need
+        # (iOS/ and android/ alone are gigabytes) and the builder's own output.
         skip:
           - target
           - .git
+          - .build
           - android
-          - packaging/flatpak/.flatpak-builder
+          - iOS
+          - site
+          - web
+          - dist
+          - deploy/data
+          - .flatpak-builder
+          - build-dir
+          - repo

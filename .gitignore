@@ -16,3 +16,9 @@
 # Generated license notices (packaging/licenses.sh).
 /dist/
 /packaging/windows/licenses/
+
+# Flatpak builder output (packaging/flatpak).
+/.flatpak-builder/
+/build-dir/
+/repo/
+/*.flatpak
