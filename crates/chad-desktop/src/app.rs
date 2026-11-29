@@ -178,6 +178,8 @@ pub struct App {
     update: mpsc::Receiver<update::Status>,
     /// A newer build, for the banner.
     new_version: Option<update::Status>,
+    /// The call the last run quit in, (network, channel), for the rejoin banner.
+    rejoin: Option<(String, String)>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -506,6 +508,7 @@ impl App {
         voice.set_whisper_targets(settings.whisper_to.clone());
         let settings_check_updates = settings.check_updates;
         let auto_update = settings.auto_update && update::blocker().is_none();
+        let rejoin = settings.last_call.clone();
         let mut app = Self {
             core,
             events,
@@ -590,6 +593,7 @@ impl App {
             activity_sent: (None, None),
             music_sent: None,
             new_version: None,
+            rejoin,
             update: {
                 let (tx, rx) = mpsc::channel();
                 if settings_check_updates {
@@ -1232,6 +1236,7 @@ impl eframe::App for App {
         }
 
         self.update_banner(ui);
+        self.rejoin_banner(ui);
         if self.rail_shown() {
             egui::Panel::left("rail")
                 .exact_size(68.0)
@@ -1286,6 +1291,13 @@ impl eframe::App for App {
     }
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
+        self.settings.last_call = match &self.view.call {
+            Some((net, VoiceState::Connecting { channel } | VoiceState::Connected { channel })) => {
+                Some((net.clone(), channel.clone()))
+            }
+            // Not rejoined yet: keep offering it.
+            _ => self.rejoin.clone(),
+        };
         eframe::set_value(storage, settings::KEY, &self.settings);
     }
 }

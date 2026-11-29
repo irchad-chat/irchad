@@ -872,6 +872,39 @@ impl App {
         }
     }
 
+    /// The last run quit while in a call: offer to rejoin it, once its
+    /// channel is joined again.
+    pub(super) fn rejoin_banner(&mut self, ui: &mut egui::Ui) {
+        let Some((network, channel)) = self.rejoin.clone() else {
+            return;
+        };
+        if matches!(&self.view.call, Some((_, s)) if *s != VoiceState::Idle) {
+            self.rejoin = None;
+            return;
+        }
+        if self.view.buf(&network, &channel).is_none() {
+            return;
+        }
+        let (mut close, mut join) = (false, false);
+        egui::Panel::top("rejoin").resizable(false).show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(format!(
+                    "You were in voice in {channel} when IrChad closed."
+                ));
+                join = ui.button("Rejoin").clicked();
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    close = ui.small_button(icons::X).tip("Dismiss").clicked();
+                });
+            });
+        });
+        if join {
+            self.send(&network, NetCommand::JoinVoice { channel });
+        }
+        if join || close {
+            self.rejoin = None;
+        }
+    }
+
     /// Invites, then errors and notices, bottom right.
     fn toasts(&mut self, ctx: &egui::Context) {
         self.toasts.retain(|(_, t)| t.elapsed() < TOAST_TTL);

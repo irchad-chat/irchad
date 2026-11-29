@@ -877,3 +877,11 @@ fn a_short_after_page_keeps_paging() {
     }
     assert!(out(&mut n).iter().all(|l| !l.contains("CHATHISTORY")));
 }
+
+#[test]
+fn metadata_of_someone_offline_is_quiet() {
+    let m =
+        chad_irc::Message::parse(":s FAIL METADATA INVALID_TARGET guest1 :Invalid metadata target")
+            .unwrap();
+    assert_eq!(failure(&Item::Message(m)), None);
+}

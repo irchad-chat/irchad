@@ -854,6 +854,8 @@ pub fn failure(item: &Item) -> Option<String> {
     let numeric = m.command.parse::<u16>().ok();
     let text = match (m.command.as_str(), numeric) {
         ("FAIL", _) => match (p(0), p(1)) {
+            // Our background lookups of someone offline, e.g. a guest we DM'd.
+            ("METADATA", "INVALID_TARGET") => return None,
             ("REGISTER", "ACCOUNT_EXISTS" | "USERNAME_EXISTS") => "That username is taken.".into(),
             ("WEBPUSH", _) => format!(
                 "Push notifications didn't turn on: {}",

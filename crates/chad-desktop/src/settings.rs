@@ -74,6 +74,9 @@ pub struct Settings {
     pub rail_single_hide: bool,
     /// Server bar folded away (Ctrl+B).
     pub rail_collapsed: bool,
+    /// The call we were in when last saved, (network, channel): the next
+    /// start offers to rejoin it.
+    pub last_call: Option<(String, String)>,
 }
 
 impl Default for Settings {
@@ -108,6 +111,7 @@ impl Default for Settings {
             welcomed: false,
             rail_single_hide: true,
             rail_collapsed: false,
+            last_call: None,
         }
     }
 }
