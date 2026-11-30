@@ -544,31 +544,54 @@ pub fn settings(
 ) -> bool {
     let before = (s.audio.clone(), s.ptt, s.whisper);
     let devices = voice.devices();
+    s.audio.rematch(&devices);
     egui::Grid::new("audio")
         .num_columns(2)
         .min_col_width(settings::LABEL_W)
         .show(ui, |ui| {
-            for (label, current, list) in [
-                ("Microphone", &mut s.audio.input, &devices.inputs),
-                ("Speakers", &mut s.audio.output, &devices.outputs),
-                ("Camera", &mut s.audio.camera, &devices.cameras),
+            let a = &mut s.audio;
+            for (label, current, name, list) in [
+                (
+                    "Microphone",
+                    &mut a.input,
+                    &mut a.input_name,
+                    &devices.inputs,
+                ),
+                (
+                    "Speakers",
+                    &mut a.output,
+                    &mut a.output_name,
+                    &devices.outputs,
+                ),
+                (
+                    "Camera",
+                    &mut a.camera,
+                    &mut a.camera_name,
+                    &devices.cameras,
+                ),
             ] {
                 let l = ui.label(label);
-                let shown = current
+                let present = current
                     .as_ref()
-                    .map(|id| {
-                        list.iter()
-                            .find(|d| &d.id == id)
-                            .map_or_else(|| format!("{id} (unplugged)"), |d| d.name.clone())
-                    })
-                    .unwrap_or_else(|| "System default".into());
+                    .and_then(|id| list.iter().find(|d| &d.id == id));
+                let shown = match (current.as_ref(), present, name.as_ref()) {
+                    (None, _, _) => "System default".into(),
+                    (Some(_), Some(d), _) => d.name.clone(),
+                    (Some(_), None, Some(n)) => format!("{n} (unplugged)"),
+                    (Some(_), None, None) => "Unplugged device".into(),
+                };
                 egui::ComboBox::from_id_salt(label)
                     .selected_text(shown)
                     .width(260.0)
                     .show_ui(ui, |ui| {
                         ui.selectable_value(current, None, "System default");
                         for d in list {
-                            ui.selectable_value(current, Some(d.id.clone()), &d.name);
+                            if ui
+                                .selectable_value(current, Some(d.id.clone()), &d.name)
+                                .clicked()
+                            {
+                                *name = Some(d.name.clone());
+                            }
                         }
                     })
                     .response

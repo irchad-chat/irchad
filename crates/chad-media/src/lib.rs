@@ -58,6 +58,41 @@ pub struct AudioSettings {
     pub soundboard_volume: f32,
     /// A [`Devices::cameras`] id; `None` takes the first camera.
     pub camera: Option<String>,
+    /// The names of the picked devices, for [`AudioSettings::rematch`] and
+    /// for showing one that's unplugged.
+    pub input_name: Option<String>,
+    pub output_name: Option<String>,
+    pub camera_name: Option<String>,
+}
+
+impl AudioSettings {
+    /// Follows picked devices whose id changed (WASAPI and Media Foundation
+    /// ids can change when a USB device moves port) by name, and records the
+    /// name of each one that's present. True when something changed.
+    pub fn rematch(&mut self, devices: &Devices) -> bool {
+        let mut changed = false;
+        for (id, name, list) in [
+            (&mut self.input, &mut self.input_name, &devices.inputs),
+            (&mut self.output, &mut self.output_name, &devices.outputs),
+            (&mut self.camera, &mut self.camera_name, &devices.cameras),
+        ] {
+            let Some(want) = id.as_deref() else { continue };
+            let found = list.iter().find(|d| d.id == want).or_else(|| {
+                let name = name.as_deref()?;
+                let mut same = list.iter().filter(|d| d.name == name);
+                // Two of the same model: no telling which one was picked.
+                same.next().filter(|_| same.next().is_none())
+            });
+            if let Some(d) = found
+                && (id.as_ref() != Some(&d.id) || name.as_ref() != Some(&d.name))
+            {
+                *id = Some(d.id.clone());
+                *name = Some(d.name.clone());
+                changed = true;
+            }
+        }
+        changed
+    }
 }
 
 impl Default for AudioSettings {
@@ -76,6 +111,9 @@ impl Default for AudioSettings {
             bitrate_kbps: 64,
             soundboard_volume: 1.0,
             camera: None,
+            input_name: None,
+            output_name: None,
+            camera_name: None,
         }
     }
 }
@@ -176,8 +214,14 @@ impl Voice {
         let devices_changed = (&old.input, &old.output) != (&s.input, &s.output);
         self.shared.set_settings(s.clone());
         if devices_changed && self.running() {
-            self.backend.start(s.input, s.output);
+            self.start_backend(s);
         }
+    }
+
+    /// Opens the picked devices, following any whose id changed.
+    fn start_backend(&self, mut s: AudioSettings) {
+        s.rematch(&self.backend.devices());
+        self.backend.start(s.input, s.output);
     }
 
     pub fn devices(&self) -> Devices {
@@ -479,7 +523,7 @@ impl Voice {
             (false, true) => {
                 let s = self.shared.settings();
                 engine::start_dsp(self.shared.clone());
-                self.backend.start(s.input, s.output);
+                self.start_backend(s);
             }
             (true, false) => {
                 self.backend.stop();
@@ -487,5 +531,54 @@ impl Voice {
             }
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn dev(id: &str, name: &str) -> Device {
+        Device {
+            id: id.into(),
+            name: name.into(),
+        }
+    }
+
+    #[test]
+    fn rematch_follows_a_device_by_name_and_records_names() {
+        let mut s = AudioSettings {
+            input: Some("old".into()),
+            input_name: Some("Headset".into()),
+            output: Some("spk".into()),
+            ..Default::default()
+        };
+        let devices = Devices {
+            inputs: vec![dev("a", "Webcam"), dev("new", "Headset")],
+            outputs: vec![dev("spk", "Speakers")],
+            cameras: vec![],
+        };
+        assert!(s.rematch(&devices));
+        assert_eq!(s.input.as_deref(), Some("new"));
+        assert_eq!(s.output_name.as_deref(), Some("Speakers"));
+        assert!(!s.rematch(&devices));
+    }
+
+    #[test]
+    fn rematch_leaves_an_ambiguous_or_missing_device_alone() {
+        let mut s = AudioSettings {
+            input: Some("old".into()),
+            input_name: Some("Mic".into()),
+            camera: Some("cam".into()),
+            camera_name: Some("Cam".into()),
+            ..Default::default()
+        };
+        let devices = Devices {
+            inputs: vec![dev("a", "Mic"), dev("b", "Mic")],
+            ..Default::default()
+        };
+        assert!(!s.rematch(&devices));
+        assert_eq!(s.input.as_deref(), Some("old"));
+        assert_eq!(s.camera.as_deref(), Some("cam"));
     }
 }
