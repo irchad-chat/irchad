@@ -1,6 +1,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
-use std::{path::PathBuf, sync::Arc};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use anyhow::Context;
 use tracing_subscriber::EnvFilter;
@@ -55,16 +56,18 @@ async fn main() -> anyhow::Result<()> {
         .with_graceful_shutdown({
             let restarting = restarting.clone();
             async move {
-                tokio::select! {
-                    _ = tokio::signal::ctrl_c() => {}
-                    () = state.restart.notified() => {
-                        restarting.store(true, Ordering::Relaxed);
-                        // Open requests get a moment to finish; then they're cut.
-                        tokio::spawn(async {
-                            tokio::time::sleep(Duration::from_secs(10)).await;
-                            start_over();
-                        });
-                    }
+                let restart = tokio::select! {
+                    _ = tokio::signal::ctrl_c() => false,
+                    () = state.restart.notified() => true,
+                    () = hangup(&path) => true,
+                };
+                if restart {
+                    restarting.store(true, Ordering::Relaxed);
+                    // Open requests get a moment to finish; then they're cut.
+                    tokio::spawn(async {
+                        tokio::time::sleep(Duration::from_secs(10)).await;
+                        start_over();
+                    });
                 }
             }
         })
@@ -73,6 +76,28 @@ async fn main() -> anyhow::Result<()> {
         start_over();
     }
     Ok(())
+}
+
+/// Resolves on a SIGHUP (`systemctl reload`, `rc-service chadd reload`) once
+/// the config at `path` loads; a broken one is logged and chadd stays up.
+async fn hangup(path: &Path) {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{SignalKind, signal};
+        match signal(SignalKind::hangup()) {
+            Ok(mut hup) => {
+                while hup.recv().await.is_some() {
+                    match Config::load(path) {
+                        Ok(_) => return tracing::info!("SIGHUP: reloading config"),
+                        Err(e) => tracing::error!("SIGHUP: not reloading: {e:#}"),
+                    }
+                }
+            }
+            Err(e) => tracing::warn!("no SIGHUP reload: {e}"),
+        }
+    }
+    let _ = path;
+    std::future::pending().await
 }
 
 /// Runs chadd again from the top, with the same arguments, so it reads its

@@ -8,6 +8,8 @@ User=chadd
 Group=chadd
 Environment=RUST_LOG=info
 ExecStart=/usr/local/bin/chadd /etc/chadd/chadd.toml
+# Re-reads chadd.toml; a config that doesn't load is logged and ignored.
+ExecReload=/bin/kill -HUP $MAINPID
 # uploads.dir in chadd.toml: /var/lib/chadd/uploads
 StateDirectory=chadd
 # With `[admin] edit_config = true`, chadd rewrites its own config (D110):
