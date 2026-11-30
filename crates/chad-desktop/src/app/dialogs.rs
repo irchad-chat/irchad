@@ -163,12 +163,7 @@ impl App {
             }
             ui.add_space(8.0);
             let ready = !busy && !j.invite.trim().is_empty();
-            // One row high: the footer's layout would otherwise take the
-            // rest of the dialog, now that something sits below it.
-            let row = egui::vec2(ui.available_width(), ui.spacing().interact_size.y);
-            let (go, no) = ui
-                .allocate_ui(row, |ui| footer(ui, "Continue", ready, busy))
-                .inner;
+            let (go, no) = footer(ui, "Continue", ready, busy);
             submit = go || (ready && ui.input(|i| i.key_pressed(Key::Enter)));
             cancel = no;
             // Out of the way: chads never need it (D72).

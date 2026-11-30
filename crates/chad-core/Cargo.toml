@@ -22,6 +22,8 @@ hex = "0.4"
 # PKCE for "Sign in with Discord" (D96).
 sha2 = "0.10"
 emojis = "0.9.1"
+# Admins' chadd.toml settings, edited keeping the file's comments (D112).
+toml_edit = "0.25"
 # `Instant`/`SystemTime` that work in the browser too (std's panic there).
 web-time = "1.1"
 

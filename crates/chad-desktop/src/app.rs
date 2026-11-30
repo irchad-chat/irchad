@@ -419,17 +419,24 @@ const LIST_MIN_W: f32 = 120.0;
 /// A dialog's button row: right-aligned, the primary action accent-filled and
 /// rightmost. Returns (primary clicked, cancel clicked).
 pub(crate) fn footer(ui: &mut egui::Ui, primary: &str, enabled: bool, busy: bool) -> (bool, bool) {
-    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-        let sel = ui.visuals().selection;
-        let go =
-            egui::Button::new(RichText::new(primary).color(sel.stroke.color)).fill(sel.bg_fill);
-        let go = ui.add_enabled(enabled, go).clicked();
-        let cancel = ui.button("Cancel").clicked();
-        if busy {
-            ui.spinner();
-        }
-        (go, cancel)
-    })
+    // One row high: a right-to-left layout would otherwise take the rest of
+    // the window, pushing whatever comes after it to the bottom.
+    let row = egui::vec2(ui.available_width(), ui.spacing().interact_size.y);
+    ui.allocate_ui_with_layout(
+        row,
+        egui::Layout::right_to_left(egui::Align::Center),
+        |ui| {
+            let sel = ui.visuals().selection;
+            let go =
+                egui::Button::new(RichText::new(primary).color(sel.stroke.color)).fill(sel.bg_fill);
+            let go = ui.add_enabled(enabled, go).clicked();
+            let cancel = ui.button("Cancel").clicked();
+            if busy {
+                ui.spinner();
+            }
+            (go, cancel)
+        },
+    )
     .inner
 }
 

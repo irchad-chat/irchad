@@ -243,3 +243,15 @@ fn custom_emoji_spans() {
         ]
     );
 }
+
+#[test]
+fn server_settings_round_trip() {
+    let text = "name = \"x\" # hi\n[uploads]\ndir = \"/u\"\n";
+    let mut s = crate::server_settings(text.into()).unwrap();
+    assert_eq!(crate::apply_server_settings(s.clone(), text.into()).unwrap(), text);
+    s.sign_ups = crate::SignUps::Closed;
+    s.upload_max_bytes = Some(1 << 20);
+    let out = crate::apply_server_settings(s, text.into()).unwrap();
+    assert!(out.contains("name = \"x\" # hi") && out.contains("registration = \"closed\""));
+    assert!(out.contains("max_bytes = 1048576"));
+}

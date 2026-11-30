@@ -68,7 +68,8 @@ impl Shots {
     /// Settles the UI, then saves `target/shots/<name>.png` and returns its path.
     pub fn shot(&mut self, name: &str) -> PathBuf {
         let _guard = self._rt.enter();
-        self.harness.run();
+        // Settles if it can; spinners (images still loading) never do.
+        let _ = self.harness.try_run();
         let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/shots");
         std::fs::create_dir_all(&dir).expect("shots dir");
         let path = dir.join(format!("{name}.png"));
@@ -1023,14 +1024,15 @@ async fn next<T>(
 }
 
 /// "Manage server…" (D110): emoji with an upload on the way, sounds, and
-/// chadd.toml edited and about to be saved.
+/// the network's settings edited and about to be saved.
 #[test]
 fn admin() {
     for tab in ["emoji", "sounds", "config"] {
         let mut s = Shots::new(None);
         let ctx = s.harness.ctx.clone();
         s.harness.state_mut().shot_admin(&ctx, tab);
-        s.harness.run();
+        // The emoji can't load here, so their spinners keep repainting.
+        let _ = s.harness.try_run();
         s.harness.get_by_label("Manage Chad Dev Network");
         s.shot(&format!("admin_{tab}"));
     }

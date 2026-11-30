@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
@@ -47,7 +48,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -57,11 +58,15 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import party.gentoo.irchad.core.AdminKind
 import party.gentoo.irchad.core.Network
+import party.gentoo.irchad.core.ServerSettings
+import party.gentoo.irchad.core.SignUps
+import party.gentoo.irchad.core.applyServerSettings
 import party.gentoo.irchad.core.adminExtension
 import party.gentoo.irchad.core.adminFileOk
 import party.gentoo.irchad.core.adminHint
 import party.gentoo.irchad.core.adminMaxBytes
 import party.gentoo.irchad.core.adminSuggest
+import party.gentoo.irchad.core.serverSettings
 
 /** What chadd answered a "Manage server" call with (D110). */
 sealed class AdminEvent {
@@ -84,18 +89,18 @@ private enum class AdminTab(val label: String, val kind: AdminKind?) {
     EMOJI("Emoji", AdminKind.EMOJI),
     STICKERS("Stickers", AdminKind.STICKER),
     SOUNDS("Sounds", AdminKind.SOUND),
-    CONFIG("chadd.toml", null),
+    CONFIG("Settings", null),
 }
 
 /** A file picked to upload: the extension it goes up with, and its bytes. */
 private class Picked(val ext: String, val bytes: ByteArray)
 
-/** chadd.toml as loaded: the text and the ETag to save it with. */
-private class Loaded(val text: String, val etag: String)
+/** chadd.toml as loaded: the text, the ETag to save it with and its settings (D112). */
+private class Loaded(val text: String, val etag: String, val settings: ServerSettings)
 
 /**
  * "Manage server…" (D110), as on desktop: an admin adds and removes the
- * network's emoji, stickers and soundboard clips, and edits chadd.toml.
+ * network's emoji, stickers and soundboard clips, and changes its settings.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -108,7 +113,7 @@ fun AdminScreen(app: IrChad, net: Network, onDismiss: () -> Unit) {
     var picked by remember { mutableStateOf<Picked?>(null) }
     var name by remember { mutableStateOf("") }
     var loaded by remember { mutableStateOf<Loaded?>(null) }
-    var text by remember { mutableStateOf("") }
+    var settings by remember { mutableStateOf<ServerSettings?>(null) }
     var configError by remember { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
     var saved by remember { mutableStateOf(false) }
@@ -128,10 +133,13 @@ fun AdminScreen(app: IrChad, net: Network, onDismiss: () -> Unit) {
                 }
                 is AdminEvent.Config -> {
                     loading = false
-                    if (e.text != null && e.etag != null) {
-                        loaded = Loaded(e.text, e.etag)
-                        text = e.text
+                    val parsed = e.text?.let { serverSettings(it) }
+                    if (e.text != null && e.etag != null && parsed != null) {
+                        loaded = Loaded(e.text, e.etag, parsed)
+                        settings = parsed
                         configError = null
+                    } else if (e.text != null) {
+                        configError = "chadd.toml doesn't parse."
                     } else {
                         configError = e.error
                     }
@@ -236,11 +244,11 @@ fun AdminScreen(app: IrChad, net: Network, onDismiss: () -> Unit) {
                             )
                         } else {
                             ConfigPage(
-                                loaded, text, configError, saving, saved,
-                                onText = { text = it },
+                                loaded, settings, configError, saving, saved,
+                                onChange = { settings = it },
                                 onSave = { confirmSave = true },
                                 onDiscard = {
-                                    loaded?.let { text = it.text }
+                                    settings = loaded?.settings
                                     configError = null
                                 },
                                 onReload = {
@@ -259,7 +267,7 @@ fun AdminScreen(app: IrChad, net: Network, onDismiss: () -> Unit) {
     if (confirmSave) {
         AlertDialog(
             onDismissRequest = { confirmSave = false },
-            title = { Text("Restart chadd with this config?") },
+            title = { Text("Save and restart chadd?") },
             text = {
                 Text(
                     "chadd checks it first. Then it restarts, which takes a few seconds. " +
@@ -270,6 +278,12 @@ fun AdminScreen(app: IrChad, net: Network, onDismiss: () -> Unit) {
                 Button(onClick = {
                     confirmSave = false
                     val l = loaded ?: return@Button
+                    val s = settings ?: return@Button
+                    val text = applyServerSettings(s, l.text)
+                    if (text == null) {
+                        configError = "chadd.toml doesn't parse."
+                        return@Button
+                    }
                     saving = true
                     configError = null
                     app.client.adminSetConfig(net.network, text, l.etag)
@@ -391,32 +405,30 @@ private fun AssetsPage(
     }
 }
 
-/** The chadd.toml tab: the file as the server has it, to edit and save. */
+/** The Settings tab: the parts of chadd.toml that don't need the server's filesystem (D112). */
 @Composable
 private fun ConfigPage(
     loaded: Loaded?,
-    text: String,
+    settings: ServerSettings?,
     error: String?,
     saving: Boolean,
     saved: Boolean,
-    onText: (String) -> Unit,
+    onChange: (ServerSettings) -> Unit,
     onSave: () -> Unit,
     onDiscard: () -> Unit,
     onReload: () -> Unit,
 ) {
-    Column(Modifier.padding(16.dp).fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(
+        Modifier.padding(16.dp).fillMaxSize().verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
         if (saved) {
             Text("Saved. chadd is restarting and will be back in a few seconds.")
             Hint("Voice, uploads and the rest sign in to it again by themselves. IRC isn't affected.")
-            TextButton(onClick = onReload) { Text("Load it again") }
+            TextButton(onClick = onReload) { Text("Load them again") }
             return@Column
         }
-        Hint(
-            "chadd.toml on the server. Saving checks it the way chadd's startup does, then restarts chadd. " +
-                "Secrets show as \"<unchanged>\": leave that to keep one, or type a new one. " +
-                "Addresses and folders can only be changed on the server.",
-        )
-        if (loaded == null) {
+        if (loaded == null || settings == null) {
             if (error == null) CircularProgressIndicator(Modifier.size(20.dp))
             else {
                 Text(error, color = MaterialTheme.colorScheme.error)
@@ -424,22 +436,62 @@ private fun ConfigPage(
             }
             return@Column
         }
-        val dirty = text != loaded.text
+        val s = settings
+        val dirty = s != loaded.settings
         OutlinedTextField(
-            text, onText,
+            s.name, { onChange(s.copy(name = it)) },
+            label = { Text("Name") },
             enabled = !saving,
-            textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-            modifier = Modifier.fillMaxWidth().weight(1f),
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
         )
-        error?.let {
-            Text(
-                it,
-                Modifier.verticalScroll(rememberScrollState()),
-                color = MaterialTheme.colorScheme.error,
-                fontFamily = FontFamily.Monospace,
-                style = MaterialTheme.typography.bodySmall,
+        OutlinedTextField(
+            s.icon, { onChange(s.copy(icon = it)) },
+            label = { Text("Icon") },
+            placeholder = { Text("https://…/icon.png") },
+            supportingText = { Text("The image's URL. Leave empty for none.") },
+            enabled = !saving,
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        OutlinedTextField(
+            s.home, { onChange(s.copy(home = it)) },
+            label = { Text("Home channel") },
+            placeholder = { Text("#lobby") },
+            supportingText = { Text("Every chad is put in it. Leave empty for none.") },
+            enabled = !saving,
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Text("Sign-ups", style = MaterialTheme.typography.titleSmall)
+        Choice("Open", s.signUps == SignUps.OPEN) { if (!saving) onChange(s.copy(signUps = SignUps.OPEN)) }
+        Choice("Closed", s.signUps == SignUps.CLOSED) { if (!saving) onChange(s.copy(signUps = SignUps.CLOSED)) }
+        Toggle("Offer \"Continue as guest\"", s.guests, enabled = !saving) { onChange(s.copy(guests = it)) }
+        Hint("Only works when ergo lets people in without an account.")
+        Toggle("Name the games people play", s.discordGames, enabled = !saving) { onChange(s.copy(discordGames = it)) }
+        Hint("Downloads Discord's list of games daily. It's an undocumented endpoint that may go away.")
+        val max = s.uploadMaxBytes
+        if (max == null) {
+            Hint("Uploads are off. They're turned on on the server.")
+        } else {
+            // What's typed, so the field can be empty while it's edited.
+            var mib by remember(loaded, max) { mutableStateOf((max shr 20).toString()) }
+            OutlinedTextField(
+                mib,
+                {
+                    mib = it.filter(Char::isDigit).take(5)
+                    mib.toULongOrNull()?.coerceIn(1uL, 10_240uL)?.let { n -> onChange(s.copy(uploadMaxBytes = n shl 20)) }
+                },
+                label = { Text("Upload limit") },
+                suffix = { Text("MiB") },
+                enabled = !saving,
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.fillMaxWidth(),
             )
         }
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Button(enabled = dirty && !saving, onClick = onSave) { Text("Save…") }
             TextButton(enabled = dirty && !saving, onClick = onDiscard) { Text("Discard") }
@@ -447,6 +499,7 @@ private fun ConfigPage(
             TextButton(enabled = !dirty && !saving, onClick = onReload) { Text("Reload") }
             if (saving) CircularProgressIndicator(Modifier.size(20.dp))
         }
+        Hint("Everything else in chadd.toml is changed on the server.")
     }
 }
 

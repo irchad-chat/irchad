@@ -168,6 +168,79 @@ pub fn admin_hint(kind: AdminKind) -> String {
     chad_core::AdminAsset::from(kind).hint().to_owned()
 }
 
+/// Who can make an account (`registration` in chadd.toml).
+#[derive(uniffi::Enum, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SignUps {
+    Open,
+    Closed,
+}
+
+/// The chadd.toml settings admins change from the apps (D112).
+#[derive(uniffi::Record, Clone, Debug, PartialEq, Eq)]
+pub struct ServerSettings {
+    pub name: String,
+    pub sign_ups: SignUps,
+    /// Offer "Continue as guest".
+    pub guests: bool,
+    /// Name the games people play (Discord's game list).
+    pub discord_games: bool,
+    /// The channel every chad is put in; empty for none.
+    pub home: String,
+    /// The icon's URL; empty for none.
+    pub icon: String,
+    /// `None` when uploads are off, which only the server can change.
+    pub upload_max_bytes: Option<u64>,
+}
+
+impl From<chad_core::ServerSettings> for ServerSettings {
+    fn from(s: chad_core::ServerSettings) -> Self {
+        Self {
+            name: s.name,
+            sign_ups: match s.registration {
+                chad_core::Registration::Open => SignUps::Open,
+                chad_core::Registration::Closed => SignUps::Closed,
+            },
+            guests: s.guests,
+            discord_games: s.discord_games,
+            home: s.home,
+            icon: s.icon,
+            upload_max_bytes: s.upload_max_bytes,
+        }
+    }
+}
+
+impl From<ServerSettings> for chad_core::ServerSettings {
+    fn from(s: ServerSettings) -> Self {
+        Self {
+            name: s.name,
+            registration: match s.sign_ups {
+                SignUps::Open => chad_core::Registration::Open,
+                SignUps::Closed => chad_core::Registration::Closed,
+            },
+            guests: s.guests,
+            discord_games: s.discord_games,
+            home: s.home,
+            icon: s.icon,
+            upload_max_bytes: s.upload_max_bytes,
+        }
+    }
+}
+
+/// The settings in chadd.toml's `text` (from `Listener::admin_config`), or
+/// `None` when it doesn't parse.
+#[uniffi::export]
+pub fn server_settings(text: String) -> Option<ServerSettings> {
+    chad_core::ServerSettings::parse(&text).ok().map(Into::into)
+}
+
+/// `text` with `settings` written into it, for `Client::admin_set_config`.
+/// Only what changed is written; comments and the rest of the file stay.
+/// `None` when `text` doesn't parse.
+#[uniffi::export]
+pub fn apply_server_settings(settings: ServerSettings, text: String) -> Option<String> {
+    chad_core::ServerSettings::from(settings).apply(&text).ok()
+}
+
 /// A soundboard button (D37).
 #[derive(uniffi::Record)]
 pub struct Clip {

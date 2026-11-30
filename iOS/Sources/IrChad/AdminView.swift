@@ -31,7 +31,7 @@ private enum AdminTab: Hashable {
         case .emoji: "Emoji"
         case .stickers: "Stickers"
         case .sounds: "Sounds"
-        case .config: "chadd.toml"
+        case .config: "Settings"
         }
     }
 
@@ -46,8 +46,8 @@ private enum AdminTab: Hashable {
 }
 
 /// "Manage server…" (D110), as on desktop and Android: an admin adds and
-/// removes the network's emoji, stickers and soundboard clips, and edits
-/// chadd.toml.
+/// removes the network's emoji, stickers and soundboard clips, and changes
+/// its settings in chadd.toml (D112).
 struct AdminView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
@@ -67,9 +67,10 @@ struct AdminView: View {
     @State private var config = ConfigState()
 
     struct ConfigState {
-        /// The text as loaded, and its ETag; nil until it's loaded.
-        var loaded: (text: String, etag: String)?
-        var text = ""
+        /// chadd.toml as loaded, its ETag and the settings in it; nil until it's loaded.
+        var loaded: (text: String, etag: String, settings: ServerSettings)?
+        /// The settings as edited.
+        var settings: ServerSettings?
         var loading = false
         var saving = false
         var saved = false
@@ -124,12 +125,16 @@ struct AdminView: View {
         } message: {
             Text("Everyone on \(net.name) stops seeing it.")
         }
-        .alert("Restart chadd with this config?", isPresented: $config.confirm) {
+        .alert("Save and restart chadd?", isPresented: $config.confirm) {
             Button("Save and restart") {
-                guard let l = config.loaded else { return }
+                guard let l = config.loaded, let s = config.settings else { return }
+                guard let text = applyServerSettings(settings: s, text: l.text) else {
+                    config.error = "chadd.toml doesn't parse."
+                    return
+                }
                 config.saving = true
                 config.error = nil
-                model.client.adminSetConfig(network: net.network, text: config.text, etag: l.etag)
+                model.client.adminSetConfig(network: net.network, text: text, etag: l.etag)
             }
             Button("Cancel", role: .cancel) {}
         } message: {
@@ -181,10 +186,12 @@ struct AdminView: View {
             if !editConfig && tab == .config { tab = .emoji }
         case let .config(_, text, etag, error):
             config.loading = false
-            if let text, let etag {
-                config.loaded = (text, etag)
-                config.text = text
+            if let text, let etag, let settings = serverSettings(text: text) {
+                config.loaded = (text, etag, settings)
+                config.settings = settings
                 config.error = nil
+            } else if text != nil {
+                config.error = "chadd.toml doesn't parse."
             } else {
                 config.error = error
             }
@@ -316,44 +323,75 @@ struct AdminView: View {
         }
     }
 
-    /// The chadd.toml page: the file as the server has it, to edit and save.
+    /// The Settings page: the parts of chadd.toml that don't need the
+    /// server's filesystem, as a form (D112).
     @ViewBuilder private var configPage: some View {
         if config.saved {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Saved. chadd is restarting and will be back in a few seconds.")
                 Text("Voice, uploads and the rest sign in to it again by themselves. IRC isn't affected.")
                     .foregroundStyle(.secondary)
-                Button("Load it again") {
+                Button("Load them again") {
                     config = ConfigState()
                     loadConfig()
                 }
             }
             .padding()
             Spacer()
-        } else if let loaded = config.loaded {
-            let dirty = config.text != loaded.text
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Secrets show as \"<unchanged>\": leave that to keep one, or type a new one. Addresses and folders can only be changed on the server.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                TextEditor(text: $config.text)
-                    .font(.system(.footnote, design: .monospaced))
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .disabled(config.saving)
-                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(.quaternary))
-                if let e = config.error {
-                    ScrollView {
-                        Text(e).font(.system(.footnote, design: .monospaced)).foregroundStyle(.red)
-                    }
-                    .frame(maxHeight: 100)
+        } else if let loaded = config.loaded, let s = config.settings {
+            let dirty = s != loaded.settings
+            let set = { (f: (inout ServerSettings) -> Void) in
+                var n = s
+                f(&n)
+                config.settings = n
+            }
+            Form {
+                Section {
+                    TextField("Name", text: Binding(get: { s.name }, set: { v in set { $0.name = v } }))
+                    TextField("Icon URL", text: Binding(get: { s.icon }, set: { v in set { $0.icon = v } }))
+                        .keyboardType(.URL)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    TextField("Home channel, like #lobby", text: Binding(get: { s.home }, set: { v in set { $0.home = v } }))
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                } footer: {
+                    Text("Leave the icon or home channel empty for none. Every chad is put in the home channel.")
                 }
-                HStack {
+                Section {
+                    Picker("Sign-ups", selection: Binding(get: { s.signUps }, set: { v in set { $0.signUps = v } })) {
+                        Text("Open").tag(SignUps.open)
+                        Text("Closed").tag(SignUps.closed)
+                    }
+                    Toggle("Offer \"Continue as guest\"", isOn: Binding(get: { s.guests }, set: { v in set { $0.guests = v } }))
+                    Toggle("Name the games people play", isOn: Binding(get: { s.discordGames }, set: { v in set { $0.discordGames = v } }))
+                } footer: {
+                    Text("Guests only work when ergo lets people in without an account. Game names come from Discord's list, an undocumented endpoint that may go away.")
+                }
+                Section {
+                    if let limit = s.uploadMaxBytes {
+                        LabeledContent("Upload limit (MiB)") {
+                            TextField("MiB", value: Binding(
+                                get: { Int(limit >> 20) },
+                                set: { v in set { $0.uploadMaxBytes = UInt64(min(max(v, 1), 10_240)) << 20 } }
+                            ), format: .number)
+                            .keyboardType(.numberPad)
+                            .multilineTextAlignment(.trailing)
+                        }
+                    } else {
+                        Text("Uploads are off. They're turned on on the server.").foregroundStyle(.secondary)
+                    }
+                } footer: {
+                    Text("Everything else in chadd.toml is changed on the server.")
+                }
+                if let e = config.error {
+                    Text(e).foregroundStyle(.red)
+                }
+                Section {
                     Button("Save…") { config.confirm = true }
-                        .buttonStyle(.borderedProminent)
                         .disabled(!dirty || config.saving)
-                    Button("Discard") {
-                        config.text = loaded.text
+                    Button("Discard changes") {
+                        config.settings = loaded.settings
                         config.error = nil
                     }
                     .disabled(!dirty || config.saving)
@@ -366,7 +404,7 @@ struct AdminView: View {
                     if config.saving { ProgressView() }
                 }
             }
-            .padding()
+            .disabled(config.saving)
         } else if let e = config.error {
             VStack(alignment: .leading, spacing: 8) {
                 Text(e).foregroundStyle(.red)

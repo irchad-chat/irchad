@@ -23,6 +23,7 @@ mod net;
 pub mod oauth;
 mod platform;
 pub mod secrets;
+pub mod server_settings;
 mod store;
 pub mod time;
 pub mod view;
@@ -38,6 +39,8 @@ pub use chad_proto::chadd::{AdminInfo, Game, Gif, GifPage, LinkPreview, Sound, e
 pub use chad_proto::meeting;
 pub use chad_proto::one_line;
 pub use chadd::AdminAsset;
+pub use chad_proto::discovery::Registration;
+pub use server_settings::ServerSettings;
 
 /// Discord's game list as chadd last sent it; clients keep it to send `etag` back.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]

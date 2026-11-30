@@ -1,7 +1,8 @@
 //! "Manage server…" (D110): a network's admins add and remove its custom
-//! emoji, stickers and soundboard clips, and edit chadd.toml.
+//! emoji, stickers and soundboard clips, and change the network's settings
+//! in chadd.toml (D112).
 
-use chad_core::{AdminAsset, AdminInfo};
+use chad_core::{AdminAsset, AdminInfo, Registration, ServerSettings};
 
 use super::*;
 
@@ -20,7 +21,7 @@ impl AdminTab {
             Self::Emoji => "Emoji",
             Self::Stickers => "Stickers",
             Self::Sounds => "Sounds",
-            Self::Config => "chadd.toml",
+            Self::Config => "Settings",
         }
     }
 
@@ -56,9 +57,11 @@ pub(super) struct AdminWindow {
 
 #[derive(Default)]
 struct ConfigEditor {
-    /// What the server has, and its ETag; `None` until it's loaded.
-    loaded: Option<(String, String)>,
-    text: String,
+    /// chadd.toml as the server has it, its ETag and the settings in it;
+    /// `None` until it's loaded.
+    loaded: Option<(String, String, ServerSettings)>,
+    /// The settings as edited.
+    edit: Option<ServerSettings>,
     loading: bool,
     saving: bool,
     /// "Save…" was clicked: asked once more, since chadd restarts.
@@ -233,10 +236,14 @@ impl App {
                 if let Some(w) = self.admin.as_mut().filter(|w| mine(w, &network)) {
                     let c = &mut w.config;
                     c.loading = false;
-                    match result {
-                        Ok((text, etag)) => {
-                            c.text.clone_from(&text);
-                            c.loaded = Some((text, etag));
+                    match result.and_then(|(text, etag)| {
+                        let s = ServerSettings::parse(&text)
+                            .map_err(|e| format!("chadd.toml doesn't parse: {e}"))?;
+                        Ok((text, etag, s))
+                    }) {
+                        Ok(loaded) => {
+                            c.edit = Some(loaded.2.clone());
+                            c.loaded = Some(loaded);
                             c.error = None;
                         }
                         Err(e) => c.error = Some(e),
@@ -458,7 +465,8 @@ fn remove_button(
     });
 }
 
-/// The chadd.toml page: the file as the server has it, to edit and save.
+/// The settings page: the parts of chadd.toml that don't need the server's
+/// filesystem, as a form. Saving restarts chadd.
 fn config_page(ui: &mut egui::Ui, c: &mut ConfigEditor, out: &mut Vec<NetCommand>) {
     if c.saved {
         ui.label("Saved. chadd is restarting and will be back in a few seconds.");
@@ -466,7 +474,7 @@ fn config_page(ui: &mut egui::Ui, c: &mut ConfigEditor, out: &mut Vec<NetCommand
             RichText::new("Voice, uploads and the rest sign in to it again by themselves. IRC isn't affected.")
                 .weak(),
         );
-        if ui.button("Load it again").clicked() {
+        if ui.button("Load them again").clicked() {
             *c = ConfigEditor::default();
         }
         return;
@@ -475,16 +483,7 @@ fn config_page(ui: &mut egui::Ui, c: &mut ConfigEditor, out: &mut Vec<NetCommand
         c.loading = true;
         out.push(NetCommand::AdminConfig);
     }
-    ui.label(
-        RichText::new(
-            "chadd.toml on the server. Saving checks it the way chadd's startup \
-             does, then restarts chadd. Secrets show as \"<unchanged>\": leave \
-             that to keep one, or type a new one. Addresses and folders can \
-             only be changed on the server.",
-        )
-        .weak(),
-    );
-    let Some((server, etag)) = c.loaded.clone() else {
+    let (Some((text, etag, server)), Some(s)) = (&c.loaded, &mut c.edit) else {
         if c.loading {
             ui.spinner();
         }
@@ -496,42 +495,96 @@ fn config_page(ui: &mut egui::Ui, c: &mut ConfigEditor, out: &mut Vec<NetCommand
         }
         return;
     };
-    let dirty = server != c.text;
-    ui.add_space(4.0);
-    let bottom = 72.0;
-    egui::ScrollArea::vertical()
-        .max_height((ui.available_height() - bottom).max(120.0))
-        .auto_shrink([false, false])
-        .show(ui, |ui| {
-            ui.add_enabled(
-                !c.saving,
-                egui::TextEdit::multiline(&mut c.text)
-                    .code_editor()
-                    .desired_width(f32::INFINITY)
-                    .desired_rows(20),
-            );
-        });
+    let dirty = s != server;
+    let mut reload = false;
+    ui.add_enabled_ui(!c.saving, |ui| {
+        egui::Grid::new("server-settings")
+            .num_columns(2)
+            .spacing([12.0, 8.0])
+            .show(ui, |ui| {
+                let label = ui.label("Name");
+                ui.add(egui::TextEdit::singleline(&mut s.name).desired_width(260.0))
+                    .labelled_by(label.id);
+                ui.end_row();
+
+                let label = ui.label("Icon");
+                ui.add(
+                    egui::TextEdit::singleline(&mut s.icon)
+                        .hint_text("https://…/icon.png")
+                        .desired_width(260.0),
+                )
+                .labelled_by(label.id)
+                .tip("The image's URL. Leave empty for none.");
+                ui.end_row();
+
+                let label = ui.label("Home channel");
+                ui.add(
+                    egui::TextEdit::singleline(&mut s.home)
+                        .hint_text("#lobby")
+                        .desired_width(260.0),
+                )
+                .labelled_by(label.id)
+                .tip("Every chad is put in it. Leave empty for none.");
+                ui.end_row();
+
+                ui.label("Sign-ups");
+                ui.horizontal(|ui| {
+                    ui.radio_value(&mut s.registration, Registration::Open, "Open");
+                    ui.radio_value(&mut s.registration, Registration::Closed, "Closed");
+                });
+                ui.end_row();
+
+                ui.label("");
+                ui.checkbox(&mut s.guests, "Offer \"Continue as guest\"")
+                    .tip("Only works when ergo lets people in without an account.");
+                ui.end_row();
+
+                ui.label("");
+                ui.checkbox(&mut s.discord_games, "Name the games people play")
+                    .tip("Downloads Discord's list of games daily. It's an undocumented endpoint that may go away.");
+                ui.end_row();
+
+                ui.label("Upload limit");
+                match &mut s.upload_max_bytes {
+                    Some(bytes) => {
+                        let mut mib = *bytes >> 20;
+                        let drag = egui::DragValue::new(&mut mib)
+                            .range(1..=10_240)
+                            .suffix(" MiB");
+                        if ui.add(drag).changed() {
+                            *bytes = mib << 20;
+                        }
+                    }
+                    None => {
+                        ui.label(RichText::new("Uploads are off. They're turned on on the server.").weak());
+                    }
+                }
+                ui.end_row();
+            });
+    });
+    ui.add_space(8.0);
     if let Some(e) = &c.error {
-        ui.label(
-            RichText::new(e)
-                .monospace()
-                .color(ui.visuals().error_fg_color),
-        );
+        ui.label(RichText::new(e).color(ui.visuals().error_fg_color));
     }
     ui.horizontal(|ui| {
         if c.confirm {
-            ui.label("Restart chadd with this config?");
+            ui.label("Saving restarts chadd. Go ahead?");
             let sel = ui.visuals().selection;
             let go = egui::Button::new(RichText::new("Save and restart").color(sel.stroke.color))
                 .fill(sel.bg_fill);
             if ui.add(go).clicked() {
                 c.confirm = false;
-                c.saving = true;
-                c.error = None;
-                out.push(NetCommand::AdminSetConfig {
-                    text: c.text.clone(),
-                    etag: etag.clone(),
-                });
+                match s.apply(text) {
+                    Ok(text) => {
+                        c.saving = true;
+                        c.error = None;
+                        out.push(NetCommand::AdminSetConfig {
+                            text,
+                            etag: etag.clone(),
+                        });
+                    }
+                    Err(e) => c.error = Some(e),
+                }
             }
             if ui.button("Cancel").clicked() {
                 c.confirm = false;
@@ -548,21 +601,26 @@ fn config_page(ui: &mut egui::Ui, c: &mut ConfigEditor, out: &mut Vec<NetCommand
             .add_enabled(dirty && !c.saving, egui::Button::new("Discard changes"))
             .clicked()
         {
-            c.text = server;
+            *s = server.clone();
             c.error = None;
         }
         // Someone else saved meanwhile: with no edits to lose, fetch theirs.
         if ui
             .add_enabled(!dirty && !c.saving, egui::Button::new("Reload"))
-            .tip("Load the file from the server again")
+            .tip("Load the settings from the server again")
             .clicked()
         {
-            *c = ConfigEditor::default();
+            reload = true;
         }
         if c.saving {
             ui.spinner();
         }
     });
+    ui.add_space(4.0);
+    ui.label(RichText::new("Everything else in chadd.toml is changed on the server.").weak());
+    if reload {
+        *c = ConfigEditor::default();
+    }
 }
 
 /// Screenshots: a network we're admin of, with the window open on `tab`.
@@ -632,9 +690,14 @@ impl App {
             "sounds" => w.switch(AdminTab::Sounds),
             "config" => {
                 w.switch(AdminTab::Config);
-                let text = "name = \"Chad Dev Network\"\nhome = \"#general\"\n\n[admin]\naccounts = [\"alice\"]\nedit_config = true\n";
-                w.config.text = text.replace("Dev", "Test");
-                w.config.loaded = Some((text.into(), "\"tag\"".into()));
+                let text = "name = \"Chad Dev Network\"\nhome = \"#general\"\n\n[uploads]\ndir = \"/srv/uploads\"\n\n[admin]\naccounts = [\"alice\"]\nedit_config = true\n";
+                let s = ServerSettings::parse(text).unwrap();
+                w.config.edit = Some(ServerSettings {
+                    name: "Chad Test Network".into(),
+                    guests: true,
+                    ..s.clone()
+                });
+                w.config.loaded = Some((text.into(), "\"tag\"".into(), s));
                 w.config.confirm = true;
             }
             _ => {
