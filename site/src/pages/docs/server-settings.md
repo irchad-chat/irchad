@@ -62,6 +62,7 @@ If your account is listed in `[admin]` → `accounts`, the network's **⋯** men
 | [Deleting messages](/docs/chat#replies-reactions-edits-deletes) | `history.retention.allow-individual-delete: true` | Delete fails |
 | Reactions in history | `history.tagmsg-storage.whitelist` includes `+draft/react` | You see reactions only while online |
 | [Read receipts](/docs/chat#read-receipts) while offline | `history.tagmsg-storage.whitelist` includes `+chad/read` | Receipts arrive only while online |
+| Encrypted DMs while offline | `history.tagmsg-storage.whitelist` includes `+chad/e2e` | Devices other than the first one a message was encrypted for can't read DMs sent while they were offline |
 | Display names, pictures, activity, who's in voice, read receipts, [encrypted DMs](/docs/encrypted-dms) | `metadata.enabled: true`, `metadata.operator-only-modification: false` | None of these work |
 | Long pasted messages | `limits.multiline.max-bytes`, `limits.multiline.max-lines` | Pastes are split into more messages |
 | [Deleting your data with your account](/docs/getting-started#leaving-a-network-deleting-your-account) | `history.retention.enable-account-indexing: true` | Only the account is removed |

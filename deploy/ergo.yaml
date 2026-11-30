@@ -1177,6 +1177,9 @@ history:
             - "+react"
             # IrChad's DM read receipts (D68), so they reach devices that were offline.
             - "+chad/read"
+            # Encrypted DM copies after the first (D113): without this, devices that
+            # were offline lose those messages.
+            - "+chad/e2e"
 
         # if `default` is true, don't store TAGMSG containing any of these tags:
         #blacklist:

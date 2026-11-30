@@ -101,6 +101,27 @@ fn e2e_decrypts_once_ignores_other_copies_and_flags_tampering() {
 }
 
 #[test]
+fn e2e_reads_a_tagmsg_copy_under_the_first_copys_msgid() {
+    let mut alice = chad_e2ee::Olm::new();
+    let (mut n, bob) = e2e_bob(&alice);
+    events(&mut n);
+    let ct = alice.encrypt(&bob, "via tagmsg").unwrap();
+    feed(
+        &mut n,
+        &format!(
+            "@msgid=t2;time={};+chad/e2e={ct};+chad/e2e-from=a1;+chad/e2e-to=b1;+chad/e2e-id=t1 \
+             :alice!u@h TAGMSG bob",
+            ts(1000)
+        ),
+    );
+    let got = messages(&events(&mut n));
+    assert_eq!(
+        (got[0].text.as_str(), got[0].msgid.as_deref()),
+        ("via tagmsg", Some("t1"))
+    );
+}
+
+#[test]
 fn e2e_sends_ciphertext_and_shows_the_echo_as_plaintext() {
     let mut alice = chad_e2ee::Olm::new();
     let (mut n, bob) = e2e_bob(&alice);

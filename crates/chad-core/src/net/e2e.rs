@@ -1,8 +1,8 @@
 //! Encrypted DMs (Phase 4, D8) on top of [`Net`]. Each device publishes a
 //! signed record under user metadata `chad/e2e/d/<id>` and lists itself in
-//! `chad/e2e/devices`. A DM goes out as one PRIVMSG per device (theirs, and our
-//! other ones) with the ciphertext in `+chad/e2e` and a readable body for plain
-//! clients. Devices are trusted on first use and can be verified with SAS emoji.
+//! `chad/e2e/devices`. A DM goes out as one copy per device (theirs, and our
+//! other ones) with the ciphertext in `+chad/e2e`: the first a PRIVMSG with a
+//! readable body for plain clients, the rest TAGMSGs. Devices are trusted on first use and can be verified with SAS emoji.
 
 use std::collections::{HashMap, HashSet};
 
@@ -356,7 +356,14 @@ impl Net {
             let Some(ct) = e.olm.encrypt(d, &local.text) else {
                 continue;
             };
-            let mut m = Message::new("PRIVMSG", [target, FALLBACK])
+            // One PRIVMSG per message, the rest bodiless TAGMSGs: ergo doesn't
+            // push TAGMSG, and plain clients see one fallback line (D113).
+            let m = if copies.is_empty() {
+                Message::new("PRIVMSG", [target, FALLBACK])
+            } else {
+                Message::new("TAGMSG", [target])
+            };
+            let mut m = m
                 .with_tag("+chad/e2e", ct)
                 .with_tag("+chad/e2e-from", e.device.as_str())
                 .with_tag("+chad/e2e-to", d.id.as_str());

@@ -347,6 +347,11 @@ impl Net {
                     self.live(&target, msg);
                 }
             }
+            "TAGMSG" if m.tag("+chad/e2e").is_some() => {
+                if let Some((target, msg)) = self.chat_in(&Item::Message(m)) {
+                    self.live(&target, msg);
+                }
+            }
             "TAGMSG" => self.tagmsg(&m, &from, me),
             "REDACT" => {
                 if let Some(msgid) = m.param(1) {
@@ -726,6 +731,10 @@ impl Net {
         let (head, text) = match item {
             Item::Message(m) if matches!(m.command.as_str(), "PRIVMSG" | "NOTICE") => {
                 (m, m.param(1)?.to_owned())
+            }
+            // Another device's copy of an encrypted DM (D113); `open` fills the text.
+            Item::Message(m) if m.command == "TAGMSG" && m.tag("+chad/e2e").is_some() => {
+                (m, String::new())
             }
             Item::Batch(Batch { start, items }) if start.param(1) == Some("draft/multiline") => {
                 let mut text = String::new();
