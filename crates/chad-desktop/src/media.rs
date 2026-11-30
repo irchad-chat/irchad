@@ -547,7 +547,7 @@ fn limits() -> image::Limits {
     l
 }
 
-/// Frames (just one unless it's an animated GIF) scaled to fit `max` pixels,
+/// Frames (just one unless it's an animated GIF or WebP) scaled to fit `max` pixels,
 /// each with its delay in seconds. `None` for anything we can't or won't show.
 pub fn decode(bytes: &[u8], max: u32) -> Option<Vec<(egui::ColorImage, f32)>> {
     let fit = |img: image::DynamicImage| {
@@ -563,13 +563,24 @@ pub fn decode(bytes: &[u8], max: u32) -> Option<Vec<(egui::ColorImage, f32)>> {
     let mut r = image::ImageReader::new(Cursor::new(bytes))
         .with_guessed_format()
         .ok()?;
-    if r.format() == Some(image::ImageFormat::Gif) {
-        let mut d = image::codecs::gif::GifDecoder::new(Cursor::new(bytes)).ok()?;
-        d.set_limits(limits()).ok()?;
-        let mut frames = Vec::new();
-        // Each frame is a full canvas; this bounds the work and memory per GIF.
+    let frames = match r.format() {
+        Some(image::ImageFormat::Gif) => {
+            let mut d = image::codecs::gif::GifDecoder::new(Cursor::new(bytes)).ok()?;
+            d.set_limits(limits()).ok()?;
+            Some(d.into_frames())
+        }
+        Some(image::ImageFormat::WebP) => {
+            let mut d = image::codecs::webp::WebPDecoder::new(Cursor::new(bytes)).ok()?;
+            d.set_limits(limits()).ok()?;
+            d.has_animation().then(|| d.into_frames())
+        }
+        _ => None,
+    };
+    if let Some(frames) = frames {
+        let mut out = Vec::new();
+        // Each frame is a full canvas; this bounds the work and memory per animation.
         let mut pixels: u64 = 0;
-        for f in d.into_frames().take(MAX_FRAMES) {
+        for f in frames.take(MAX_FRAMES) {
             let f = f.ok()?;
             let (n, d) = f.delay().numer_denom_ms();
             let delay = (n as f32 / d.max(1) as f32 / 1000.0).max(0.02);
@@ -578,9 +589,9 @@ pub fn decode(bytes: &[u8], max: u32) -> Option<Vec<(egui::ColorImage, f32)>> {
             if pixels > 200_000_000 {
                 break;
             }
-            frames.push((fit(buf.into()), delay));
+            out.push((fit(buf.into()), delay));
         }
-        return (!frames.is_empty()).then_some(frames);
+        return (!out.is_empty()).then_some(out);
     }
     r.limits(limits());
     // Phone photos are stored sideways with an EXIF tag saying how to turn them.
