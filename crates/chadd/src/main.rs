@@ -1,8 +1,11 @@
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 use std::{path::PathBuf, sync::Arc};
 
 use anyhow::Context;
 use tracing_subscriber::EnvFilter;
 
+mod admin;
 mod api;
 mod cache;
 mod config;
@@ -14,6 +17,7 @@ mod games;
 mod gifs;
 mod meeting;
 mod oauth;
+mod redact;
 mod routes;
 mod sounds;
 mod stream;
@@ -40,18 +44,62 @@ async fn main() -> anyhow::Result<()> {
         tokio::spawn(games::refresh(state.clone()));
     }
     tokio::spawn(delete::worker(state.clone()));
-    let app = routes::router(state);
+    let app = routes::router(state.clone());
 
     let listener = tokio::net::TcpListener::bind(listen)
         .await
         .with_context(|| format!("binding {listen}"))?;
     tracing::info!(%listen, "chadd listening");
+    let restarting = Arc::new(AtomicBool::new(false));
     axum::serve(listener, app)
-        .with_graceful_shutdown(async {
-            let _ = tokio::signal::ctrl_c().await;
+        .with_graceful_shutdown({
+            let restarting = restarting.clone();
+            async move {
+                tokio::select! {
+                    _ = tokio::signal::ctrl_c() => {}
+                    () = state.restart.notified() => {
+                        restarting.store(true, Ordering::Relaxed);
+                        // Open requests get a moment to finish; then they're cut.
+                        tokio::spawn(async {
+                            tokio::time::sleep(Duration::from_secs(10)).await;
+                            start_over();
+                        });
+                    }
+                }
+            }
         })
         .await?;
+    if restarting.load(Ordering::Relaxed) {
+        start_over();
+    }
     Ok(())
+}
+
+/// Runs chadd again from the top, with the same arguments, so it reads its
+/// config anew (D110). In place where it can be, so a container's PID 1 stays.
+fn start_over() -> ! {
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    let exe = std::env::current_exe();
+    tracing::warn!("restarting");
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        if let Ok(exe) = &exe {
+            let e = std::process::Command::new(exe).args(&args).exec();
+            tracing::error!("restarting {}: {e}", exe.display());
+        }
+        // Whatever supervises chadd starts it again.
+        std::process::exit(1);
+    }
+    #[cfg(not(unix))]
+    {
+        let started = exe.and_then(|exe| std::process::Command::new(exe).args(&args).spawn());
+        if let Err(e) = started {
+            tracing::error!("restarting: {e}");
+            std::process::exit(1);
+        }
+        std::process::exit(0);
+    }
 }
 
 /// Locks `m`, recovering from poisoning: one panicked request mustn't

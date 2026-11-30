@@ -48,6 +48,7 @@ impl App {
         self.browse_dialog(ctx);
         self.email_code_dialog(ctx);
         self.remove_dialog(ctx);
+        self.admin_window(ctx);
         self.settings_window(ctx);
         self.toasts(ctx);
     }

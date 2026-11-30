@@ -13,12 +13,10 @@ use axum::{
     middleware::Next,
     response::Response,
 };
-use chad_proto::chadd::{Emoji, MAX_EMOJI, MAX_STICKERS, emoji_name};
+use chad_proto::chadd::{Emoji, MAX_EMOJI, MAX_EMOJI_BYTES, MAX_STICKERS, emoji_name};
 
 use crate::routes::AppState;
 
-/// They're drawn at text height; this is generous even for a GIF.
-const MAX_BYTES: u64 = 1 << 20;
 /// How long a listing is reused. There's no auth, so a scan per call is out.
 const KEEP: Duration = Duration::from_secs(10);
 
@@ -26,9 +24,16 @@ const KEEP: Duration = Duration::from_secs(10);
 #[derive(Default)]
 pub struct Listing(Mutex<Option<(Instant, Vec<Emoji>)>>);
 
+impl Listing {
+    /// The directory changed: the next listing scans it again.
+    pub fn forget(&self) {
+        *crate::lock(&self.0) = None;
+    }
+}
+
 /// The emoji in `dir`, then the stickers in `dir/stickers` whose name no
 /// emoji has: `:name:` is one thing.
-fn list_dir(dir: &Path) -> Vec<Emoji> {
+pub fn list_dir(dir: &Path) -> Vec<Emoji> {
     let mut emoji = list_files(dir, false, MAX_EMOJI);
     let mut stickers = list_files(&dir.join("stickers"), true, MAX_STICKERS);
     stickers.retain(|s| emoji.binary_search_by(|e| e.name.cmp(&s.name)).is_err());
@@ -48,7 +53,7 @@ fn list_files(dir: &Path, sticker: bool, max: usize) -> Vec<Emoji> {
         .flatten()
         .filter(|e| {
             e.metadata()
-                .is_ok_and(|m| m.is_file() && m.len() <= MAX_BYTES)
+                .is_ok_and(|m| m.is_file() && m.len() <= MAX_EMOJI_BYTES)
         })
         .filter_map(|e| e.file_name().into_string().ok())
         .filter_map(|file| {

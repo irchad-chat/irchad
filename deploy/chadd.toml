@@ -66,6 +66,15 @@ dir = "/var/lib/chadd/sounds"
 [emoji]
 dir = "/var/lib/chadd/emoji"
 
+# Managing the network from the apps (D110): these accounts add and remove
+# emoji, stickers and sounds. With edit_config they can also edit this file,
+# and chadd restarts on save. Secrets are write-only, and addresses, endpoints
+# and directories can only be changed here (D111). Leave the section out to
+# turn it off.
+[admin]
+accounts = ["alice"]
+edit_config = true
+
 # Link previews and proxied images. Not under uploads (that dir is public).
 [cache]
 dir = "/var/lib/chadd/cache"

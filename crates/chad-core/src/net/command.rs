@@ -176,6 +176,37 @@ impl Net {
                     result: Err("You're offline right now.".into()),
                 });
             }
+            NetCommand::Admin => {
+                let network = self.id();
+                self.events.push(Event::Admin {
+                    network,
+                    result: Err("You're offline right now.".into()),
+                });
+            }
+            NetCommand::AdminConfig => {
+                let network = self.id();
+                self.events.push(Event::AdminConfig {
+                    network,
+                    result: Err("You're offline right now.".into()),
+                });
+            }
+            NetCommand::AdminSetConfig { .. } => {
+                let network = self.id();
+                self.events.push(Event::AdminConfigSaved {
+                    network,
+                    result: Err("You're offline right now.".into()),
+                });
+            }
+            NetCommand::AdminPut { kind, file, .. } | NetCommand::AdminDelete { kind, file } => {
+                let network = self.id();
+                self.events.push(Event::AdminChanged {
+                    network,
+                    kind,
+                    file,
+                    deleted: false,
+                    result: Err("You're offline right now.".into()),
+                });
+            }
             NetCommand::Sound { file } => {
                 let network = self.id();
                 self.events.push(Event::Sound {

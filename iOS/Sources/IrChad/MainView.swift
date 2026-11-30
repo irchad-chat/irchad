@@ -151,6 +151,7 @@ private struct NetworkHeader: View {
     @State private var leaving = false
     @State private var signingUp = false
     @State private var settingPassword = false
+    @State private var managing = false
 
     var body: some View {
         HStack {
@@ -174,6 +175,9 @@ private struct NetworkHeader: View {
                 if net.discord {
                     Button("Password for other IRC clients…", systemImage: "key") { settingPassword = true }
                 }
+                if net.admin {
+                    Button("Manage server…", systemImage: "wrench.and.screwdriver") { managing = true }
+                }
                 Button("Leave network…", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
                     leaving = true
                 }
@@ -192,6 +196,7 @@ private struct NetworkHeader: View {
         }
         .sheet(isPresented: $signingUp) { SignUpView(net: net) }
         .sheet(isPresented: $settingPassword) { PasswordView(net: net) }
+        .sheet(isPresented: $managing) { AdminView(net: net) }
     }
 }
 

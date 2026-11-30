@@ -17,6 +17,7 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
+import party.gentoo.irchad.core.AdminKind
 import party.gentoo.irchad.core.Client
 import party.gentoo.irchad.core.Clip
 import party.gentoo.irchad.core.Credentials
@@ -50,6 +51,8 @@ class IrChad : Application() {
     val discordName = MutableStateFlow<DiscordName?>(null)
     /** (network, error) answering `Client.setPassword`; error null when it worked. */
     val passwordSet = MutableSharedFlow<Pair<String, String?>>(extraBufferCapacity = 4)
+    /** "Manage server" answers from chadd (D110), for `AdminScreen`. */
+    val adminEvents = MutableSharedFlow<AdminEvent>(extraBufferCapacity = 16)
 
     val calls by lazy { Calls(this) }
     val media by lazy { Media(this) }
@@ -141,6 +144,35 @@ class IrChad : Application() {
 
                 override fun passwordSet(network: String, error: String?) {
                     passwordSet.tryEmit(network to error)
+                }
+
+                override fun admin(network: String, editConfig: Boolean, error: String?) {
+                    adminEvents.tryEmit(AdminEvent.Info(network, editConfig, error))
+                }
+
+                override fun adminConfig(network: String, text: String?, etag: String?, error: String?) {
+                    adminEvents.tryEmit(AdminEvent.Config(network, text, etag, error))
+                }
+
+                override fun adminConfigSaved(network: String, error: String?) {
+                    adminEvents.tryEmit(AdminEvent.Saved(network, error))
+                }
+
+                override fun adminChanged(
+                    network: String,
+                    kind: AdminKind,
+                    file: String,
+                    deleted: Boolean,
+                    error: String?,
+                ) {
+                    if (error == null) {
+                        // Same name, new picture or clip: drop the copies we have.
+                        val stem = file.substringBeforeLast('.')
+                        client.customEmoji(network).filter { it.name == stem }
+                            .forEach { media.forget(network, it.url) }
+                        if (kind == AdminKind.SOUND) sounds.forget(network, file)
+                    }
+                    adminEvents.tryEmit(AdminEvent.Changed(network, kind, file, deleted, error))
                 }
             },
         ).also {

@@ -8,7 +8,7 @@ use std::time::Duration;
 use web_time::Instant;
 
 use chad_proto::chadd::{
-    self, ApiError, Game, GifPage, GifSearch, LinkPreview, LoginRequest, LoginResponse,
+    self, AdminInfo, ApiError, Game, GifPage, GifSearch, LinkPreview, LoginRequest, LoginResponse,
     OAuthExchangeRequest, OAuthOutcome, OAuthRegisterRequest, PasswordRequest, PreviewRequest,
     RedactedRequest, RedactedResponse, RefreshRequest, RefreshResponse, Sound, UploadResponse,
     VoiceTokenRequest, VoiceTokenResponse,
@@ -28,6 +28,8 @@ const MAX_SOUND: usize = 4 << 20;
 const MAX_SOUNDS: usize = 64 << 10;
 /// Room for `chadd::MAX_EMOJI` of the longest names.
 const MAX_EMOJI: usize = 64 << 10;
+/// chadd's own cap on chadd.toml.
+const MAX_CONFIG: usize = 256 << 10;
 /// A full page of the longest msgids, as JSON.
 const MAX_REDACTED: usize = 256 << 10;
 /// Pages of tombstones per connect; the rest waits for the next one.
@@ -81,6 +83,11 @@ impl Client {
             discord: false,
             session,
         }
+    }
+
+    /// chadd restarted (D110): the session it signed is no good.
+    pub async fn forget_session(&self) {
+        *self.session.lock().await = None;
     }
 
     /// `f` with a session token, logging in first if there's none, or retrying
@@ -541,8 +548,246 @@ pub async fn sound(api: &Url, session: &str, file: &str) -> Result<Vec<u8>, Erro
 }
 
 enum Body {
+    Empty,
     Json(Vec<u8>),
-    Raw { bytes: Vec<u8>, disposition: String },
+    Raw {
+        bytes: Vec<u8>,
+        disposition: String,
+    },
+    Typed {
+        bytes: Vec<u8>,
+        content_type: &'static str,
+    },
+}
+
+/// What [`admin_put`] and [`admin_delete`] change (D110).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AdminAsset {
+    Emoji,
+    Sticker,
+    Sound,
+}
+
+impl AdminAsset {
+    /// What a file picker should offer. `jpeg` is there to pick; it goes up
+    /// as `jpg` ([`Self::extension`]).
+    pub fn extensions(self) -> &'static [&'static str] {
+        match self {
+            Self::Emoji | Self::Sticker => &["png", "jpg", "jpeg", "gif", "webp"],
+            Self::Sound => &["mp3", "ogg", "wav", "flac"],
+        }
+    }
+
+    /// The largest file chadd takes.
+    pub fn max_bytes(self) -> u64 {
+        match self {
+            Self::Emoji | Self::Sticker => chadd::MAX_EMOJI_BYTES,
+            Self::Sound => chadd::MAX_SOUND_BYTES,
+        }
+    }
+
+    /// The extension a picked `file_name` goes up with, if it's one chadd
+    /// takes for this kind.
+    pub fn extension(self, file_name: &str) -> Option<String> {
+        let ext = file_name.rsplit_once('.')?.1.to_ascii_lowercase();
+        let ext = if ext == "jpeg" { "jpg".to_owned() } else { ext };
+        self.extensions().contains(&ext.as_str()).then_some(ext)
+    }
+
+    /// Whether chadd takes `file` (name and extension) as this kind's name:
+    /// the same rules it checks.
+    pub fn file_ok(self, file: &str) -> bool {
+        match self {
+            Self::Emoji | Self::Sticker => chadd::emoji_name(file).is_some(),
+            Self::Sound => {
+                file.len() <= 100
+                    && !file.starts_with('.')
+                    && file
+                        .chars()
+                        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | ' '))
+                    && file
+                        .rsplit_once('.')
+                        .is_some_and(|(_, e)| self.extensions().contains(&e))
+            }
+        }
+    }
+
+    /// A name chadd will take, made from a picked file's name without its
+    /// extension. It may still be too short: check with [`Self::file_ok`].
+    pub fn suggest(self, stem: &str) -> String {
+        match self {
+            Self::Emoji | Self::Sticker => {
+                let mut name = String::new();
+                for c in stem.chars().flat_map(char::to_lowercase) {
+                    let c = if c.is_ascii_lowercase() || c.is_ascii_digit() {
+                        c
+                    } else {
+                        '_'
+                    };
+                    if !(c == '_' && name.ends_with('_')) {
+                        name.push(c);
+                    }
+                }
+                name.trim_matches('_').chars().take(32).collect()
+            }
+            Self::Sound => stem
+                .trim_start_matches('.')
+                .chars()
+                .map(|c| {
+                    if c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | ' ') {
+                        c
+                    } else {
+                        '_'
+                    }
+                })
+                .take(90)
+                .collect(),
+        }
+    }
+
+    /// What the add form says about this kind, for every app.
+    pub fn hint(self) -> &'static str {
+        match self {
+            Self::Emoji => {
+                "Shown in messages as :name:. PNG, JPEG, GIF or WebP, up to 1 MB. \
+                 Names are 2 to 32 of a–z, 0–9 and _."
+            }
+            Self::Sticker => {
+                "Drawn big when a message is just its :name:. The same files and \
+                 names as emoji, and a name can't be both."
+            }
+            Self::Sound => {
+                "Clips for the soundboard. MP3, Ogg, WAV or FLAC, up to 4 MB. \
+                 The first 10 seconds play."
+            }
+        }
+    }
+
+    fn endpoint(self, api: &Url, file: &str) -> Result<String, Error> {
+        let base = match self {
+            Self::Emoji => chadd::ADMIN_EMOJI,
+            Self::Sticker => chadd::ADMIN_STICKERS,
+            Self::Sound => chadd::ADMIN_SOUNDS,
+        };
+        let mut url =
+            Url::parse(&chadd::endpoint(api, base)).map_err(|e| Error::Other(e.to_string()))?;
+        // Percent-encoded: a sound may have spaces in its name.
+        url.path_segments_mut()
+            .map_err(|()| Error::Other("The server's API address is odd.".into()))?
+            .push(file);
+        Ok(url.into())
+    }
+}
+
+/// What this account may change on the network, or why not: chadd answers
+/// `403` to everyone but `[admin] accounts`. Only worth asking when the
+/// discovery document says `chadd.admin`.
+pub async fn admin_info(api: &Url, session: &str) -> Result<AdminInfo, Error> {
+    let url = chadd::endpoint(api, chadd::ADMIN);
+    let (body, _) = send(
+        reqwest::Method::GET,
+        &url,
+        Some(session),
+        Body::Empty,
+        MAX_BODY,
+        None,
+    )
+    .await?
+    .unwrap_or_default();
+    parse(&body)
+}
+
+/// chadd.toml as it is on the server, and the ETag to pass back to
+/// [`admin_set_config`].
+pub async fn admin_config(api: &Url, session: &str) -> Result<(String, Option<String>), Error> {
+    let url = chadd::endpoint(api, chadd::ADMIN_CONFIG);
+    let (body, etag) = send(
+        reqwest::Method::GET,
+        &url,
+        Some(session),
+        Body::Empty,
+        MAX_CONFIG,
+        None,
+    )
+    .await?
+    .unwrap_or_default();
+    let text = String::from_utf8(body)
+        .map_err(|_| Error::Other("The server sent something odd. Try again later.".into()))?;
+    Ok((text, etag))
+}
+
+/// Replaces chadd.toml. `etag` is the one [`admin_config`] gave: if another
+/// admin saved in between, this fails ("Someone else changed the config")
+/// rather than overwrite them. On success chadd restarts, so every chadd
+/// session, this one included, has to sign in again.
+pub async fn admin_set_config(
+    api: &Url,
+    session: &str,
+    text: String,
+    etag: &str,
+) -> Result<(), Error> {
+    let url = chadd::endpoint(api, chadd::ADMIN_CONFIG);
+    let body = Body::Typed {
+        bytes: text.into_bytes(),
+        content_type: "text/plain; charset=utf-8",
+    };
+    let when = Some((reqwest::header::IF_MATCH, etag));
+    send(
+        reqwest::Method::PUT,
+        &url,
+        Some(session),
+        body,
+        MAX_BODY,
+        when,
+    )
+    .await?;
+    Ok(())
+}
+
+/// Adds or replaces an emoji, sticker or soundboard clip. `file` is its name
+/// with the extension its bytes call for, e.g. `party_parrot.gif`.
+pub async fn admin_put(
+    api: &Url,
+    session: &str,
+    kind: AdminAsset,
+    file: &str,
+    bytes: Vec<u8>,
+) -> Result<(), Error> {
+    let url = kind.endpoint(api, file)?;
+    let body = Body::Typed {
+        bytes,
+        content_type: "application/octet-stream",
+    };
+    send(
+        reqwest::Method::PUT,
+        &url,
+        Some(session),
+        body,
+        MAX_BODY,
+        None,
+    )
+    .await?;
+    Ok(())
+}
+
+/// Removes an emoji, sticker or soundboard clip, by its `file`.
+pub async fn admin_delete(
+    api: &Url,
+    session: &str,
+    kind: AdminAsset,
+    file: &str,
+) -> Result<(), Error> {
+    let url = kind.endpoint(api, file)?;
+    send(
+        reqwest::Method::DELETE,
+        &url,
+        Some(session),
+        Body::Empty,
+        MAX_BODY,
+        None,
+    )
+    .await?;
+    Ok(())
 }
 
 async fn post<T: DeserializeOwned>(
@@ -585,12 +830,29 @@ async fn request_if(
     etag: Option<&str>,
 ) -> Result<Option<(Vec<u8>, Option<String>)>, Error> {
     let url = chadd::endpoint(api, path);
+    let when = etag.map(|e| (reqwest::header::IF_NONE_MATCH, e));
+    send(reqwest::Method::POST, &url, bearer, body, max, when).await
+}
+
+/// One call to `url`, with `when` as a conditional header: `None` when the
+/// server answers 304 Not Modified to it, else the body and its ETag.
+async fn send(
+    method: reqwest::Method,
+    url: &str,
+    bearer: Option<&str>,
+    body: Body,
+    max: usize,
+    when: Option<(reqwest::header::HeaderName, &str)>,
+) -> Result<Option<(Vec<u8>, Option<String>)>, Error> {
     let unreachable = |e: reqwest::Error| {
         tracing::warn!("chadd {url}: {e:?}");
         Error::Other("Couldn't reach the server. Try again in a bit.".into())
     };
-    let req = discovery::client(&url).map_err(unreachable)?.post(&url);
+    let req = discovery::client(url)
+        .map_err(unreachable)?
+        .request(method, url);
     let mut req = match body {
+        Body::Empty => req,
         Body::Json(json) => req
             .header(reqwest::header::CONTENT_TYPE, "application/json")
             .body(json),
@@ -600,16 +862,26 @@ async fn request_if(
             // Big files on slow uplinks: well past the default timeout.
             .timeout(Duration::from_secs(600))
             .body(bytes),
+        Body::Typed {
+            bytes,
+            content_type,
+        } => req
+            .header(reqwest::header::CONTENT_TYPE, content_type)
+            .timeout(Duration::from_secs(120))
+            .body(bytes),
     };
     if let Some(t) = bearer {
         req = req.bearer_auth(t);
     }
-    if let Some(e) = etag {
-        req = req.header(reqwest::header::IF_NONE_MATCH, e);
+    let not_modified = when
+        .as_ref()
+        .is_some_and(|(h, _)| h == reqwest::header::IF_NONE_MATCH);
+    if let Some((h, v)) = when {
+        req = req.header(h, v);
     }
     let resp = req.send().await.map_err(unreachable)?;
     let status = resp.status();
-    if status == reqwest::StatusCode::NOT_MODIFIED && etag.is_some() {
+    if status == reqwest::StatusCode::NOT_MODIFIED && not_modified {
         return Ok(None);
     }
     // An ETag is visible ASCII; anything else or oversized is dropped (D14).
@@ -653,6 +925,22 @@ mod tests {
                 next,
             }))
         }
+    }
+
+    #[test]
+    fn admin_names_chadd_takes() {
+        let (emoji, sound) = (AdminAsset::Emoji, AdminAsset::Sound);
+        assert_eq!(emoji.suggest("Party Parrot!!"), "party_parrot");
+        assert_eq!(emoji.suggest("__x__"), "x");
+        assert!(emoji.file_ok("party_parrot.gif"));
+        assert!(!emoji.file_ok("Party.gif"));
+        assert_eq!(sound.suggest(".air horn (1)"), "air horn _1_");
+        assert!(sound.file_ok("air horn _1_.mp3"));
+        assert!(!sound.file_ok("a/b.mp3"));
+        assert!(!sound.file_ok("x.exe"));
+        assert_eq!(emoji.extension("Photo.JPEG").as_deref(), Some("jpg"));
+        assert_eq!(emoji.extension("clip.mp3"), None);
+        assert_eq!(sound.extension("Clip.Wav").as_deref(), Some("wav"));
     }
 
     #[tokio::test]

@@ -329,6 +329,7 @@ fn classic_discovery(origin: &str) -> Result<Discovery, String> {
             delete: false,
             meetings: false,
             discord: false,
+            admin: false,
         },
         livekit: proto_discovery::Livekit { url },
         registration: Registration::Closed,
@@ -953,6 +954,64 @@ fn fetch(
                 sink.send([Event::Sounds { network, result }]);
             });
         }
+        NetCommand::Admin => {
+            tokio::spawn(async move {
+                let result = client
+                    .call(|api, t| async move { chadd::admin_info(&api, &t).await })
+                    .await;
+                sink.send([Event::Admin { network, result }]);
+            });
+        }
+        NetCommand::AdminConfig => {
+            tokio::spawn(async move {
+                let result = client
+                    .call(|api, t| async move { chadd::admin_config(&api, &t).await })
+                    .await
+                    .and_then(|(text, etag)| {
+                        // Without it the edit can't be saved safely (D110).
+                        let etag = etag.ok_or("The server didn't tag the config.")?;
+                        Ok((text, etag))
+                    });
+                sink.send([Event::AdminConfig { network, result }]);
+            });
+        }
+        NetCommand::AdminSetConfig { text, etag } => {
+            tokio::spawn(async move {
+                let result = client
+                    .call(|api, t| {
+                        let (text, etag) = (text.clone(), etag.clone());
+                        async move { chadd::admin_set_config(&api, &t, text, &etag).await }
+                    })
+                    .await;
+                if result.is_ok() {
+                    // chadd restarts with a new session key: ours is no good.
+                    client.forget_session().await;
+                }
+                sink.send([Event::AdminConfigSaved { network, result }]);
+            });
+        }
+        NetCommand::AdminPut { kind, file, bytes } => {
+            tokio::spawn(async move {
+                let result = client
+                    .call(|api, t| {
+                        let (file, bytes) = (file.clone(), bytes.0.to_vec());
+                        async move { chadd::admin_put(&api, &t, kind, &file, bytes).await }
+                    })
+                    .await;
+                admin_changed(&client, &sink, network, kind, file, false, result).await;
+            });
+        }
+        NetCommand::AdminDelete { kind, file } => {
+            tokio::spawn(async move {
+                let result = client
+                    .call(|api, t| {
+                        let file = file.clone();
+                        async move { chadd::admin_delete(&api, &t, kind, &file).await }
+                    })
+                    .await;
+                admin_changed(&client, &sink, network, kind, file, true, result).await;
+            });
+        }
         NetCommand::Sound { file } => {
             tokio::spawn(async move {
                 let result = client
@@ -972,6 +1031,38 @@ fn fetch(
         cmd => return Some(cmd),
     }
     None
+}
+
+/// `Event::AdminChanged`, then, if it worked, the list it changed fetched again.
+async fn admin_changed(
+    client: &chadd::Client,
+    sink: &Sink,
+    network: String,
+    kind: crate::AdminAsset,
+    file: String,
+    deleted: bool,
+    result: Result<(), String>,
+) {
+    let ok = result.is_ok();
+    sink.send([Event::AdminChanged {
+        network: network.clone(),
+        kind,
+        file,
+        deleted,
+        result,
+    }]);
+    if !ok {
+        return;
+    }
+    if kind == crate::AdminAsset::Sound {
+        let result = client
+            .call(|api, t| async move { chadd::sounds(&api, &t).await })
+            .await;
+        sink.send([Event::Sounds { network, result }]);
+    } else if let Ok(list) = chadd::emoji(&client.api).await {
+        let emoji = crate::emoji::custom(list, &network);
+        sink.send([Event::Emoji { network, emoji }]);
+    }
 }
 
 /// A line we built from server-supplied names may not serialize; skip it

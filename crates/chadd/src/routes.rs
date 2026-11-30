@@ -6,13 +6,15 @@ use axum::{
     extract::{Path, Query, State},
     http::{HeaderMap, header},
     response::Html,
-    routing::{get, post},
+    routing::{get, post, put},
 };
 use chad_proto::discovery::{self, Discovery};
 use url::Url;
 
 use crate::config::Config;
-use crate::{api, cache, delete, emoji, fetch, files, games, gifs, meeting, oauth, sounds, stream};
+use crate::{
+    admin, api, cache, delete, emoji, fetch, files, games, gifs, meeting, oauth, sounds, stream,
+};
 use tower_http::services::ServeDir;
 
 pub struct AppState {
@@ -50,6 +52,12 @@ pub struct AppState {
     pub guests: api::Throttle,
     /// "Sign in with Discord", when configured (D96).
     pub oauth: Option<oauth::OAuth>,
+    /// `/api/admin` calls, per account.
+    pub admin: api::Throttle,
+    /// Held while chadd.toml is checked and written.
+    pub config_edit: tokio::sync::Mutex<()>,
+    /// Starts chadd over with its config read again (`main`).
+    pub restart: tokio::sync::Notify,
 }
 
 impl AppState {
@@ -87,6 +95,9 @@ impl AppState {
             meetings: api::Throttle::new(10),
             guests: api::Throttle::new(30),
             oauth,
+            admin: api::Throttle::new(120),
+            config_edit: tokio::sync::Mutex::new(()),
+            restart: tokio::sync::Notify::new(),
         })
     }
 }
@@ -128,6 +139,36 @@ pub fn router(state: Arc<AppState>) -> Router {
             .route("/api/oauth/register", post(oauth::register))
             .route("/api/oauth/refresh", post(oauth::refresh))
             .route("/api/oauth/password", post(oauth::password));
+    }
+    if state.config.admin.is_some() {
+        let limit = |n: u64| DefaultBodyLimit::max(usize::try_from(n).unwrap_or(usize::MAX));
+        use chad_proto::chadd::{MAX_EMOJI_BYTES, MAX_SOUND_BYTES};
+        files = files
+            .route("/api/admin", get(admin::info))
+            .route(
+                "/api/admin/config",
+                get(admin::get_config)
+                    .put(admin::put_config)
+                    .layer(limit(admin::MAX_CONFIG as u64)),
+            )
+            .route(
+                "/api/admin/emoji/{file}",
+                put(admin::put_emoji)
+                    .delete(admin::delete_emoji)
+                    .layer(limit(MAX_EMOJI_BYTES)),
+            )
+            .route(
+                "/api/admin/stickers/{file}",
+                put(admin::put_sticker)
+                    .delete(admin::delete_sticker)
+                    .layer(limit(MAX_EMOJI_BYTES)),
+            )
+            .route(
+                "/api/admin/sounds/{file}",
+                put(admin::put_sound)
+                    .delete(admin::delete_sound)
+                    .layer(limit(MAX_SOUND_BYTES)),
+            );
     }
     let max_upload = state.config.uploads.as_ref().map_or(0, |u| u.max_bytes);
     Router::new()

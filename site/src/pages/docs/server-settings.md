@@ -33,8 +33,19 @@ This page is not a hosting guide. For that, see [Host your own network](https://
 | [Game names in activity](/docs/chat#activity) | `discord_games = true` | Only Rich Presence games show |
 | [Deleting your data with your account](/docs/getting-started#leaving-a-network-deleting-your-account) | `[delete]` | Only the account is removed |
 | Sign in with Discord | `[discord]`, plus `accounts.jwt-auth` in ircd.yaml | No **Sign in with Discord** button |
+| Admins changing emoji, stickers and sounds from the apps | `[admin]` → `accounts` | Admins add the files on the server |
+| Admins editing chadd.toml from the apps | `[admin]` → `edit_config = true`, and chadd allowed to write the file | Edit the file on the server |
 
 Link previews and images from other sites need no setting. `[cache]` only makes them faster.
+
+### Managing the server from the app
+
+If your account is listed in `[admin]` → `accounts`, the network's **⋯** menu in the desktop app has **Manage server…**. It has these tabs:
+
+- **Emoji**, **Stickers** and **Sounds**: pick a file, name it, and upload it, or remove one. Uploading a name that already exists replaces it.
+- **chadd.toml**, if `edit_config = true`: edit the file and save it. chadd checks it first and won't save a file it couldn't start with. Then it restarts, which takes a few seconds. IRC stays connected.
+  Secrets (tokens, passwords, keys) show as `"<unchanged>"`. Leave that to keep one, or type a new value. Addresses, endpoints and folders (`origin`, `[endpoints]`, API URLs, `dir` settings and key file paths) can only be changed in the file on the server.
+  If another admin saved while you were editing, you're asked to load their version first, so neither of you overwrites the other.
 
 ## ircd.yaml
 

@@ -43,7 +43,23 @@ class Sounds(private val app: IrChad) {
     }
 
     internal fun got(network: String, clips: List<Clip>, error: String?) {
-        scope.launch { if (board.value?.network == network) board.value = Board(network, clips, error) }
+        scope.launch {
+            if (board.value?.network == network) board.value = Board(network, clips, error)
+            if (admin.value?.network == network) admin.value = Board(network, clips, error)
+        }
+    }
+
+    /** The clips "Manage server" lists (D110), apart from the soundboard's. */
+    val admin = MutableStateFlow<Board?>(null)
+
+    fun openAdmin(network: String) {
+        admin.value = Board(network, null, null)
+        app.client.sounds(network)
+    }
+
+    /** An admin replaced or removed `file`: decode it again next time. */
+    fun forget(network: String, file: String) {
+        scope.launch { decoded.remove(network to file) }
     }
 
     fun play(network: String, file: String) {

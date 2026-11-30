@@ -187,6 +187,26 @@ impl Client {
                     Event::PasswordSet { network, result } => {
                         listener.password_set(network, result.err())
                     }
+                    Event::Admin { network, result } => match result {
+                        Ok(info) => listener.admin(network, info.edit_config, None),
+                        Err(e) => listener.admin(network, false, Some(e)),
+                    },
+                    Event::AdminConfig { network, result } => match result {
+                        Ok((text, etag)) => {
+                            listener.admin_config(network, Some(text), Some(etag), None)
+                        }
+                        Err(e) => listener.admin_config(network, None, None, Some(e)),
+                    },
+                    Event::AdminConfigSaved { network, result } => {
+                        listener.admin_config_saved(network, result.err())
+                    }
+                    Event::AdminChanged {
+                        network,
+                        kind,
+                        file,
+                        deleted,
+                        result,
+                    } => listener.admin_changed(network, kind.into(), file, deleted, result.err()),
                     _ => {}
                 }
                 listener.changed();
@@ -350,6 +370,42 @@ impl Client {
     /// One clip's bytes: `Listener::sound`.
     pub fn sound(&self, network: String, file: String) {
         self.net(network, NetCommand::Sound { file });
+    }
+
+    /// Whether we're one of chadd's admins, when `Network::admin` (D110):
+    /// `Listener::admin`.
+    pub fn admin(&self, network: String) {
+        self.net(network, NetCommand::Admin);
+    }
+
+    /// chadd.toml to edit: `Listener::admin_config`.
+    pub fn admin_config(&self, network: String) {
+        self.net(network, NetCommand::AdminConfig);
+    }
+
+    /// Replaces chadd.toml with `text`, edited from the copy tagged `etag`:
+    /// `Listener::admin_config_saved`. On success chadd restarts.
+    pub fn admin_set_config(&self, network: String, text: String, etag: String) {
+        self.net(network, NetCommand::AdminSetConfig { text, etag });
+    }
+
+    /// Adds or replaces an emoji, sticker or clip; `file` is its name and
+    /// extension (`admin_file_ok`): `Listener::admin_changed`.
+    pub fn admin_put(&self, network: String, kind: AdminKind, file: String, bytes: Vec<u8>) {
+        let bytes = chad_core::Blob(bytes.into());
+        let kind = kind.into();
+        self.net(network, NetCommand::AdminPut { kind, file, bytes });
+    }
+
+    /// Removes one, by its file: `Listener::admin_changed`.
+    pub fn admin_delete(&self, network: String, kind: AdminKind, file: String) {
+        self.net(
+            network,
+            NetCommand::AdminDelete {
+                kind: kind.into(),
+                file,
+            },
+        );
     }
 
     /// `mentions`: the nicks picked from `nicks` (D66); the core keeps the
@@ -701,6 +757,7 @@ impl Client {
                     gifs: n.info.gifs.clone(),
                     uploads: n.info.uploads,
                     receipts: n.info.receipts,
+                    admin: n.info.admin,
                     unread: n.unread(),
                     mentions: n.mentions(),
                     voice,

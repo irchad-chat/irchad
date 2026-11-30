@@ -57,6 +57,10 @@ pub struct Chadd {
     /// Set when chadd signs people in with Discord ([`crate::chadd::OAUTH_DISCORD_START`], D96).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub discord: bool,
+    /// Set when some accounts may change emoji, stickers, sounds and maybe
+    /// chadd.toml from the apps ([`crate::chadd::ADMIN`], D110).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub admin: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

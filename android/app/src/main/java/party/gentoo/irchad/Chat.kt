@@ -500,9 +500,11 @@ private fun ChatScreen(
             app, net,
             onProfile = { dialog = "profile" },
             onPassword = { dialog = "password" },
+            onAdmin = { dialog = "admin" },
             onLeave = { dialog = "leave" },
         ) { dialog = null }
         "password" -> PasswordDialog(app, net) { dialog = null }
+        "admin" -> AdminScreen(app, net) { dialog = null }
         "profile" -> ProfileDialog(app, tick, net) { dialog = null }
         "leave" -> LeaveDialog(app, net) { dialog = null }
         "devices" -> buf?.let { DevicesDialog(app, tick, net, it.target) { dialog = null } } ?: run { dialog = null }
@@ -608,6 +610,7 @@ private fun StatusDialog(
     net: Network,
     onProfile: () -> Unit,
     onPassword: () -> Unit,
+    onAdmin: () -> Unit,
     onLeave: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -626,6 +629,7 @@ private fun StatusDialog(
                 if (!s.away && app.away) Hint("You're away because you haven't used IrChad for a while.")
                 if (!net.guest) TextButton(onClick = onProfile) { Text("Edit profile…") }
                 if (net.discord) TextButton(onClick = onPassword) { Text("Password for other IRC clients…") }
+                if (net.admin) TextButton(onClick = onAdmin) { Text("Manage server…") }
                 TextButton(onClick = onLeave) { Text("Leave ${net.name}…", color = MaterialTheme.colorScheme.error) }
             }
         },

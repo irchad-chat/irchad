@@ -45,6 +45,54 @@ pub const SOUND: &str = "sound";
 /// see. The images are at `<origin>/emoji/<file>`, a sticker's at
 /// `<origin>/emoji/stickers/<file>`.
 pub const EMOJI: &str = "emoji";
+/// `GET <api>/admin` with a Bearer session token: an [`AdminInfo`] if the
+/// account is one of `[admin] accounts` in chadd.toml, else `403`. `404` when
+/// the server has no `[admin]` section ([`crate::discovery::Chadd::admin`]).
+/// Every `admin/...` call below needs the same token and answers `403` to
+/// anyone else (D110).
+pub const ADMIN: &str = "admin";
+/// `GET <api>/admin/config`: chadd.toml (`text/plain`, with an `ETag`), its
+/// secrets reading [`CONFIG_UNCHANGED`] (D111). `PUT` the whole file back
+/// (`text/plain`, with that ETag as `If-Match`) to replace it; a secret left
+/// as [`CONFIG_UNCHANGED`] keeps its value. `428` without `If-Match`, `412`
+/// when someone else changed it since, `400` with the reason when it changes
+/// an address, endpoint or directory (those are changed on the server only)
+/// or chadd wouldn't start
+/// with it, else `202` and chadd
+/// restarts, signing everyone out of chadd (not IRC). `403` unless
+/// [`AdminInfo::edit_config`].
+pub const ADMIN_CONFIG: &str = "admin/config";
+/// What a secret in [`ADMIN_CONFIG`] reads as, and, sent back, keeps.
+pub const CONFIG_UNCHANGED: &str = "<unchanged>";
+/// `PUT <api>/admin/emoji/<file>` with the image as the body adds or replaces
+/// `:name:` ([`emoji_name`]; the bytes must be that type), answering the new
+/// [`Emoji`]. `DELETE` the same path removes it. `409` when a sticker has the
+/// name or the server is full ([`MAX_EMOJI`]). `404` without `[emoji]`.
+/// Changes to one directory happen one at a time, even across chadds.
+pub const ADMIN_EMOJI: &str = "admin/emoji";
+/// [`ADMIN_EMOJI`] for stickers ([`MAX_STICKERS`]).
+pub const ADMIN_STICKERS: &str = "admin/stickers";
+/// `PUT <api>/admin/sounds/<file>` with an mp3, ogg, wav or flac body adds or
+/// replaces a soundboard clip, answering its [`Sound`]; `DELETE` removes it.
+/// Names are up to 100 of `A-Za-z0-9._- ` with the type's extension. `404`
+/// without `[sounds]`.
+pub const ADMIN_SOUNDS: &str = "admin/sounds";
+/// Largest emoji or sticker image chadd lists.
+pub const MAX_EMOJI_BYTES: u64 = 1 << 20;
+/// Largest soundboard clip chadd lists.
+pub const MAX_SOUND_BYTES: u64 = 4 << 20;
+/// Most soundboard clips a network has.
+pub const MAX_SOUNDS: usize = 200;
+
+/// What `GET <api>/admin` answers an admin.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AdminInfo {
+    /// The account may read and replace chadd.toml (`[admin] edit_config`).
+    /// Emoji, stickers and sounds are always theirs to change.
+    #[serde(default)]
+    pub edit_config: bool,
+}
+
 /// Most custom emoji a network has.
 pub const MAX_EMOJI: usize = 500;
 /// Most stickers a network has, in the same list.

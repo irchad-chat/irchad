@@ -33,6 +33,7 @@ use crate::{emoji, gifs, update};
 use chad_core::complete;
 use chad_core::format;
 
+mod admin;
 mod chat;
 mod dialogs;
 mod events;
@@ -90,6 +91,8 @@ pub struct App {
     /// A guest making an account.
     signup: Option<SignUpDialog>,
     set_password: Option<PasswordDialog>,
+    /// "Manage server…" (D110).
+    admin: Option<admin::AdminWindow>,
     adding: Option<(BufferKind, String)>,
     /// "Browse channels…": the network's LIST.
     browse: Option<ChannelBrowser>,
@@ -536,6 +539,7 @@ impl App {
             delete_account: false,
             signup: None,
             set_password: None,
+            admin: None,
             adding: None,
             browse: None,
             toasts: Vec::new(),

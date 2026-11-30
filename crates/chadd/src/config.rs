@@ -57,6 +57,34 @@ pub struct Config {
     pub meetings: Option<Meetings>,
     /// "Sign in with Discord" (D96). Leave out to turn it off.
     pub discord: Option<Discord>,
+    /// Accounts that manage the network from the apps (D110). Leave out to
+    /// turn `/api/admin` off.
+    pub admin: Option<Admin>,
+    /// The file this was read from, which `/api/admin/config` rewrites.
+    #[serde(skip)]
+    pub path: std::path::PathBuf,
+}
+
+/// Remote administration from the apps (D110).
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Admin {
+    /// IRC accounts, compared case-insensitively. They can add and remove
+    /// emoji, stickers and soundboard clips.
+    pub accounts: Vec<String>,
+    /// They can also edit this file, except that secrets are write-only and
+    /// the addresses and paths they could leak through are left to the
+    /// server (`redact`, D111).
+    #[serde(default)]
+    pub edit_config: bool,
+}
+
+impl Admin {
+    pub fn is_admin(&self, account: &str) -> bool {
+        self.accounts
+            .iter()
+            .any(|a| a.eq_ignore_ascii_case(account))
+    }
 }
 
 /// Meetings guests join from a link, with no account (D86).
@@ -301,12 +329,17 @@ impl Config {
     pub fn load(path: &Path) -> anyhow::Result<Self> {
         let text =
             std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
-        let mut config: Self =
-            toml::from_str(&text).with_context(|| format!("parsing {}", path.display()))?;
+        Self::from_text(&text, path).with_context(|| format!("loading {}", path.display()))
+    }
+
+    /// `text` as if it were the file at `path`.
+    pub fn from_text(text: &str, path: &Path) -> anyhow::Result<Self> {
+        let mut config: Self = toml::from_str(text)?;
         // Lets one config file serve whatever host/port the deployment uses.
         if let Ok(origin) = std::env::var("CHADD_ORIGIN") {
             config.origin = origin.parse().context("parsing CHADD_ORIGIN")?;
         }
+        config.path = path.to_owned();
         config.validate()?;
         Ok(config)
     }
@@ -355,6 +388,14 @@ impl Config {
             anyhow::ensure!(
                 !d.api.cannot_be_a_base() && d.api.as_str().ends_with('/'),
                 "discord.api must be a base URL ending in /"
+            );
+        }
+        if let Some(a) = &config.admin {
+            anyhow::ensure!(
+                !a.accounts.is_empty()
+                    && a.accounts.iter().all(|a| (1..=64).contains(&a.len())
+                        && !a.contains(|c: char| c.is_whitespace() || c.is_control())),
+                "admin.accounts must list one or more account names"
             );
         }
         if let Some(g) = &config.gifs {
@@ -421,6 +462,7 @@ impl Config {
                 delete: self.delete.is_some(),
                 meetings: self.meetings.is_some(),
                 discord: self.discord.is_some(),
+                admin: self.admin.is_some(),
             },
             livekit: discovery::Livekit {
                 url: or(&self.endpoints.livekit, &ws_origin, "/livekit")?,

@@ -327,6 +327,7 @@ fn spawn_with(
         meetings: false,
         emoji: false,
         receipts: false,
+        admin: false,
         lag_ms: None,
         oper: false,
     };

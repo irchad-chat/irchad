@@ -32,9 +32,26 @@ final class Sounds {
         model.client.sounds(network: network)
     }
 
+    /// The clips "Manage server" lists (D110), apart from the soundboard's.
+    var admin: Board?
+
     func got(network: String, clips: [Clip], error: String?) {
-        guard board?.network == network else { return }
-        board = Board(network: network, clips: clips, error: error)
+        if board?.network == network {
+            board = Board(network: network, clips: clips, error: error)
+        }
+        if admin?.network == network {
+            admin = Board(network: network, clips: clips, error: error)
+        }
+    }
+
+    func openAdmin(network: String) {
+        admin = Board(network: network)
+        model.client.sounds(network: network)
+    }
+
+    /// An admin replaced or removed `file`: prepare it again next time.
+    func forget(network: String, file: String) {
+        ready["\(network) \(file)"] = nil
     }
 
     func play(network: String, file: String) {

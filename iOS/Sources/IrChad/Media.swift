@@ -143,6 +143,14 @@ final class Media {
         bump()
     }
 
+    /// An admin replaced the image at `url` (D110): fetch it again when it's next drawn.
+    func forget(network: String, url: String) {
+        images.removeObject(forKey: "\(network) \(url)" as NSString)
+        let prefix = "\(network) \(url) "
+        emoji = emoji.filter { !$0.key.hasPrefix(prefix) }
+        bump()
+    }
+
     func gotImage(network: String, url: String, image: UIImage?) {
         let cost = image.map { i in Int(i.size.width * i.size.height * i.scale * i.scale) * 4 * max(1, i.images?.count ?? 1) } ?? 1
         images.setObject(Box(image.map { .ready($0) } ?? .failed), forKey: "\(network) \(url)" as NSString, cost: cost)

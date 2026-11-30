@@ -62,6 +62,8 @@ final class AppModel {
     var discordURL: URL?
     var discordName: DiscordName?
     var passwordSet: PasswordResult?
+    /// "Manage server" answers from chadd (D110), in order, until `AdminView` takes them.
+    var adminEvents: [AdminEvent] = []
 
     let settings = Settings()
     let media = Media()
@@ -256,6 +258,32 @@ final class Bridge: Listener, @unchecked Sendable {
 
     func passwordSet(network: String, error: String?) {
         main { $0.passwordSet = PasswordResult(network: network, error: error) }
+    }
+
+    func admin(network: String, editConfig: Bool, error: String?) {
+        main { $0.adminEvents.append(.info(network: network, editConfig: editConfig, error: error)) }
+    }
+
+    func adminConfig(network: String, text: String?, etag: String?, error: String?) {
+        main { $0.adminEvents.append(.config(network: network, text: text, etag: etag, error: error)) }
+    }
+
+    func adminConfigSaved(network: String, error: String?) {
+        main { $0.adminEvents.append(.saved(network: network, error: error)) }
+    }
+
+    func adminChanged(network: String, kind: AdminKind, file: String, deleted: Bool, error: String?) {
+        main { m in
+            if error == nil {
+                // Same name, new picture or clip: drop the copies we have.
+                let stem = file.split(separator: ".", omittingEmptySubsequences: false).dropLast().joined(separator: ".")
+                for e in m.client.customEmoji(network: network) where e.name == stem {
+                    m.media.forget(network: network, url: e.url)
+                }
+                if kind == .sound { m.sounds.forget(network: network, file: file) }
+            }
+            m.adminEvents.append(.changed(network: network, kind: kind, file: file, deleted: deleted, error: error))
+        }
     }
 }
 

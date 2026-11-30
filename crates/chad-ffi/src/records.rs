@@ -38,6 +38,8 @@ pub struct Network {
     pub gifs: Option<String>,
     /// Largest upload in bytes, if the network takes them.
     pub uploads: Option<u64>,
+    /// chadd has admins, who may be us: ask with `Client::admin` (D110).
+    pub admin: bool,
     /// Read receipts in DMs are on for this account (`Client::set_receipts`).
     pub receipts: bool,
     pub unread: bool,

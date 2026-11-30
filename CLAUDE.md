@@ -30,7 +30,8 @@ For phase or roadmap work:
   "ergo wouldn't send that" is not a valid reason to skip a check.
 - **Don't degrade the IRC experience for plain IRC clients** on the same network.
   IrChad-only data goes in client tags (`+chad/...`) or metadata (`chad/...`) with readable fallbacks.
-- **No admin UI yet.** Admins use a normal IRC client. IrChad-specific server config is ergo channel/user metadata that ops set by hand.
+- **IRC admin stays on IRC.** Admins use a normal IRC client for ergo, and IrChad-specific server config is ergo channel/user metadata that ops set by hand.
+  The exception is chadd's own files (emoji, stickers, sounds, chadd.toml), which `[admin]` accounts manage over `/api/admin` (D110).
 - **Keep chadd small.** It does discovery, auth and token minting, and later uploads. Before you add an endpoint, ask whether it can be IRC-native instead.
 - Desktop UI is **egui**. The user hacks on it, so keep it idiomatic eframe.
 

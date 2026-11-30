@@ -82,6 +82,9 @@ The same client also joins ordinary IRC networks (Libera, Rizon, EFnet, …) fro
   `POST /api/sounds` lists the soundboard (the files in chadd.toml's `[sounds] dir`), and `POST /api/sound {file}` returns one clip (D37).
   `POST /api/emoji`, with no session, lists the network's custom emoji (the files in `[emoji] dir`, served at `/emoji/<file>`), and discovery's `chadd.emoji` says there are some (D73).
   `POST /api/account/delete {account, password}` has chadd unregister the account, redact its messages and delete its uploads, and `POST /api/redacted {since}` lists the msgids deleted so far, which clients check after each connect (D69). Discovery's `chadd.delete` says both are on.
+  With `[admin]` in chadd.toml (discovery's `chadd.admin`), `GET /api/admin` tells a listed account it's an admin. `PUT`/`DELETE /api/admin/{emoji,stickers,sounds}/<file>` add, replace and remove those files: names and bytes are checked, and a file lock in each directory keeps concurrent edits from interleaving.
+  With `edit_config`, `GET /api/admin/config` returns chadd.toml with an ETag, its secrets reading `"<unchanged>"` (D111). `PUT` of the whole file needs that ETag as `If-Match` (otherwise 428, or 412 when stale). `"<unchanged>"` secrets get their saved values back, and a change to an address, endpoint or directory is refused. The result is checked the way startup checks it, then written, and chadd re-execs itself (D110).
+  In chad-core these are `NetCommand::Admin*` / `Event::Admin*`, offered when `NetworkInfo::admin` is set. The desktop app's network menu shows them as "Manage server…" (`chad-desktop/src/app/admin.rs`).
   Request and response types live in `chad_proto::chadd`. Calls share one session per network, and the client logs in again on a 401.
 
 ## Client crates

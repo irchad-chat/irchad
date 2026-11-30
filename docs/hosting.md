@@ -120,6 +120,17 @@ From a checkout of this repo, copy the files over and fill them in:
   [emoji]
   dir = "/var/lib/chadd/emoji"
 
+  # Optional: manage the network from the apps (D110). These accounts add and
+  # remove emoji, stickers and soundboard clips. With edit_config they can also
+  # edit this file, and chadd restarts on save. Secrets are write-only, and
+  # addresses, endpoints and directories can only be changed here. They can
+  # still change who's an admin and who can sign up, so pick them with care.
+  # edit_config needs
+  # ReadWritePaths=/etc/chadd in chadd.service and the file owned by chadd.
+  [admin]
+  accounts = ["<YOUR_ACCOUNT>"]
+  # edit_config = true
+
   # Optional: the GIF picker. Get a key at https://partner.klipy.com/api-keys
   # (a test key allows 100 searches an hour across the whole network).
   [gifs]

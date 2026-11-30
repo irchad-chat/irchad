@@ -75,6 +75,97 @@ pub trait Listener: Send + Sync {
     fn discord_needs_name(&self, invite: String, suggestion: String, error: Option<String>);
     /// The answer to `Client::set_password`: `None` when it worked.
     fn password_set(&self, network: String, error: Option<String>);
+    /// The answer to `Client::admin` (D110): whether we may edit chadd.toml
+    /// too, or why we're no admin (`error`).
+    fn admin(&self, network: String, edit_config: bool, error: Option<String>);
+    /// The answer to `Client::admin_config`: the file (secrets read
+    /// `"<unchanged>"`, D111) and the `etag` to save it with, or `error`.
+    fn admin_config(
+        &self,
+        network: String,
+        text: Option<String>,
+        etag: Option<String>,
+        error: Option<String>,
+    );
+    /// The answer to `Client::admin_set_config`: `None` when chadd took it
+    /// and is restarting.
+    fn admin_config_saved(&self, network: String, error: Option<String>);
+    /// The answer to `Client::admin_put` / `admin_delete`: `None` when it
+    /// worked. The fresh list follows (`changed()` for emoji, `sounds`).
+    fn admin_changed(
+        &self,
+        network: String,
+        kind: AdminKind,
+        file: String,
+        deleted: bool,
+        error: Option<String>,
+    );
+}
+
+/// What `Client::admin_put` and `admin_delete` change (D110).
+#[derive(uniffi::Enum, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AdminKind {
+    Emoji,
+    Sticker,
+    Sound,
+}
+
+impl From<AdminKind> for chad_core::AdminAsset {
+    fn from(k: AdminKind) -> Self {
+        match k {
+            AdminKind::Emoji => Self::Emoji,
+            AdminKind::Sticker => Self::Sticker,
+            AdminKind::Sound => Self::Sound,
+        }
+    }
+}
+
+impl From<chad_core::AdminAsset> for AdminKind {
+    fn from(k: chad_core::AdminAsset) -> Self {
+        match k {
+            chad_core::AdminAsset::Emoji => Self::Emoji,
+            chad_core::AdminAsset::Sticker => Self::Sticker,
+            chad_core::AdminAsset::Sound => Self::Sound,
+        }
+    }
+}
+
+/// The extensions a file picker should offer for `kind`.
+#[uniffi::export]
+pub fn admin_extensions(kind: AdminKind) -> Vec<String> {
+    let kind: chad_core::AdminAsset = kind.into();
+    kind.extensions().iter().map(|&e| e.to_owned()).collect()
+}
+
+/// The largest file chadd takes for `kind`, in bytes.
+#[uniffi::export]
+pub fn admin_max_bytes(kind: AdminKind) -> u64 {
+    chad_core::AdminAsset::from(kind).max_bytes()
+}
+
+/// The extension a picked `file_name` goes up with (`jpeg` as `jpg`), or
+/// `None` if chadd doesn't take that type for `kind`.
+#[uniffi::export]
+pub fn admin_extension(kind: AdminKind, file_name: String) -> Option<String> {
+    chad_core::AdminAsset::from(kind).extension(&file_name)
+}
+
+/// Whether chadd takes `file` (name and extension) for `kind`.
+#[uniffi::export]
+pub fn admin_file_ok(kind: AdminKind, file: String) -> bool {
+    chad_core::AdminAsset::from(kind).file_ok(&file)
+}
+
+/// A name chadd will take, from a picked file's name without its extension.
+#[uniffi::export]
+pub fn admin_suggest(kind: AdminKind, stem: String) -> String {
+    chad_core::AdminAsset::from(kind).suggest(&stem)
+}
+
+/// What the add form says about `kind`.
+#[uniffi::export]
+pub fn admin_hint(kind: AdminKind) -> String {
+    chad_core::AdminAsset::from(kind).hint().to_owned()
 }
 
 /// A soundboard button (D37).

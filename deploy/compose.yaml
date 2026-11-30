@@ -61,7 +61,8 @@ services:
       CHADD_ORIGIN: "https://${IRCHAD_HOST:-chat.localhost}:${IRCHAD_HTTPS_PORT:-8443}"
       RUST_LOG: "${RUST_LOG:-info}"
     volumes:
-      - ./chadd.toml:/etc/chadd/chadd.toml:ro
+      # Read-write: admins edit it, emoji and sounds from the apps (D110).
+      - ./chadd.toml:/etc/chadd/chadd.toml
       # "Sign in with Discord" (D96): the dev signing key, and the Discord
       # app's secret. Set DISCORD_SECRET_FILE to a real one to try it.
       - ./jwt-dev.pem:/etc/chadd/jwt.pem:ro
@@ -69,8 +70,8 @@ services:
       - chadd-uploads:/var/lib/chadd/uploads
       - chadd-state:/var/lib/chadd/state
       - ergo-export:/var/lib/chadd/export
-      - ./sounds:/var/lib/chadd/sounds:ro
-      - ./emoji:/var/lib/chadd/emoji:ro
+      - ./sounds:/var/lib/chadd/sounds
+      - ./emoji:/var/lib/chadd/emoji
     networks: [chad]
 
   chadd2:

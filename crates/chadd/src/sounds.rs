@@ -11,18 +11,15 @@ use axum::{
     http::{HeaderMap, StatusCode, header},
     response::{IntoResponse, Response},
 };
-use chad_proto::chadd::Sound;
+use chad_proto::chadd::{MAX_SOUND_BYTES, MAX_SOUNDS, Sound};
 
 use crate::api::{self, ApiResult, fail};
 use crate::routes::AppState;
 
-const EXTENSIONS: [&str; 4] = ["mp3", "ogg", "wav", "flac"];
-const MAX_SOUNDS: usize = 200;
-/// Clients play the first 10 s; this is plenty for that at any sane bitrate.
-pub const MAX_BYTES: u64 = 4 << 20;
+pub const EXTENSIONS: [&str; 4] = ["mp3", "ogg", "wav", "flac"];
 
 /// A plain file name in the directory, with a sound extension.
-fn valid(file: &str) -> bool {
+pub fn valid(file: &str) -> bool {
     file.len() <= 100
         && !file.starts_with('.')
         && file
@@ -33,7 +30,18 @@ fn valid(file: &str) -> bool {
             .is_some_and(|(_, e)| EXTENSIONS.iter().any(|x| x.eq_ignore_ascii_case(e)))
 }
 
-fn list_dir(dir: &Path) -> Vec<Sound> {
+/// The clip in `file`, named after it.
+pub fn sound(file: String) -> Sound {
+    Sound {
+        name: file
+            .rsplit_once('.')
+            .map_or(file.as_str(), |(stem, _)| stem)
+            .replace(['_', '-'], " "),
+        file,
+    }
+}
+
+pub fn list_dir(dir: &Path) -> Vec<Sound> {
     let Ok(entries) = std::fs::read_dir(dir) else {
         tracing::warn!("sounds: can't read {}", dir.display());
         return Vec::new();
@@ -42,17 +50,11 @@ fn list_dir(dir: &Path) -> Vec<Sound> {
         .flatten()
         .filter(|e| {
             e.metadata()
-                .is_ok_and(|m| m.is_file() && m.len() <= MAX_BYTES)
+                .is_ok_and(|m| m.is_file() && m.len() <= MAX_SOUND_BYTES)
         })
         .filter_map(|e| e.file_name().into_string().ok())
         .filter(|f| valid(f))
-        .map(|file| Sound {
-            name: file
-                .rsplit_once('.')
-                .map_or(file.as_str(), |(stem, _)| stem)
-                .replace(['_', '-'], " "),
-            file,
-        })
+        .map(sound)
         .collect();
     sounds.sort_by_cached_key(|a| a.name.to_lowercase());
     sounds.truncate(MAX_SOUNDS);
@@ -89,7 +91,7 @@ pub async fn get(
     };
     let path = cfg.dir.join(&req.file);
     match tokio::fs::metadata(&path).await {
-        Ok(m) if m.is_file() && m.len() <= MAX_BYTES => {}
+        Ok(m) if m.is_file() && m.len() <= MAX_SOUND_BYTES => {}
         _ => return gone(),
     }
     match tokio::fs::read(&path).await {

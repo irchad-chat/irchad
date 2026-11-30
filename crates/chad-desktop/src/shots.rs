@@ -1021,3 +1021,17 @@ async fn next<T>(
         .await
         .expect("timed out")
 }
+
+/// "Manage server…" (D110): emoji with an upload on the way, sounds, and
+/// chadd.toml edited and about to be saved.
+#[test]
+fn admin() {
+    for tab in ["emoji", "sounds", "config"] {
+        let mut s = Shots::new(None);
+        let ctx = s.harness.ctx.clone();
+        s.harness.state_mut().shot_admin(&ctx, tab);
+        s.harness.run();
+        s.harness.get_by_label("Manage Chad Dev Network");
+        s.shot(&format!("admin_{tab}"));
+    }
+}

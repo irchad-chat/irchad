@@ -34,9 +34,10 @@ use std::sync::Arc;
 use tokio::sync::mpsc;
 use url::Url;
 
-pub use chad_proto::chadd::{Game, Gif, GifPage, LinkPreview, Sound};
+pub use chad_proto::chadd::{AdminInfo, Game, Gif, GifPage, LinkPreview, Sound, emoji_name};
 pub use chad_proto::meeting;
 pub use chad_proto::one_line;
+pub use chadd::AdminAsset;
 
 /// Discord's game list as chadd last sent it; clients keep it to send `etag` back.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -398,6 +399,29 @@ pub enum NetCommand {
     Sound {
         file: String,
     },
+    /// Whether we're one of chadd's admins, if `NetworkInfo::admin` (D110):
+    /// `Event::Admin`.
+    Admin,
+    /// chadd.toml as it is on the server: `Event::AdminConfig`.
+    AdminConfig,
+    /// Replace chadd.toml with `text`, edited from the copy tagged `etag`:
+    /// `Event::AdminConfigSaved`. chadd restarts if it took it.
+    AdminSetConfig {
+        text: String,
+        etag: String,
+    },
+    /// Add or replace a custom emoji, sticker or soundboard clip:
+    /// `Event::AdminChanged`, then a fresh `Event::Emoji` or `Event::Sounds`.
+    AdminPut {
+        kind: AdminAsset,
+        file: String,
+        bytes: Blob,
+    },
+    /// Remove one, by its file: as `AdminPut`.
+    AdminDelete {
+        kind: AdminAsset,
+        file: String,
+    },
     /// Someone's devices with encrypted DMs on, fetched again: `Event::Devices`.
     Devices {
         nick: String,
@@ -628,6 +652,29 @@ pub enum Event {
         file: String,
         result: Result<Blob, String>,
     },
+    /// For `NetCommand::Admin`: `Err` for anyone who isn't an admin.
+    Admin {
+        network: String,
+        result: Result<AdminInfo, String>,
+    },
+    /// For `NetCommand::AdminConfig`: the text and its ETag.
+    AdminConfig {
+        network: String,
+        result: Result<(String, String), String>,
+    },
+    /// For `NetCommand::AdminSetConfig`. On `Ok` chadd is restarting.
+    AdminConfigSaved {
+        network: String,
+        result: Result<(), String>,
+    },
+    /// For `NetCommand::AdminPut` (`deleted: false`) or `AdminDelete`.
+    AdminChanged {
+        network: String,
+        kind: AdminAsset,
+        file: String,
+        deleted: bool,
+        result: Result<(), String>,
+    },
     /// Someone's devices with encrypted DMs on (ours, for our own nick).
     Devices {
         network: String,
@@ -764,6 +811,8 @@ pub struct NetworkInfo {
     pub meetings: bool,
     /// chadd has custom emoji (`Event::Emoji`).
     pub emoji: bool,
+    /// chadd has admins, who may be us (`NetCommand::Admin`, and we have an account).
+    pub admin: bool,
     /// Our account sends read receipts in DMs, and shows theirs (D68).
     pub receipts: bool,
     /// Last measured round trip to the server, while connected.

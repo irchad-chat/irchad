@@ -24,6 +24,7 @@ fn net() -> Net {
         meetings: false,
         emoji: false,
         receipts: false,
+        admin: false,
         lag_ms: None,
         oper: false,
     };

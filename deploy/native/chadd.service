@@ -10,6 +10,9 @@ Environment=RUST_LOG=info
 ExecStart=/usr/local/bin/chadd /etc/chadd/chadd.toml
 # uploads.dir in chadd.toml: /var/lib/chadd/uploads
 StateDirectory=chadd
+# With `[admin] edit_config = true`, chadd rewrites its own config (D110):
+# uncomment this and `chown chadd /etc/chadd/chadd.toml`.
+#ReadWritePaths=/etc/chadd
 Restart=on-failure
 NoNewPrivileges=yes
 ProtectSystem=strict

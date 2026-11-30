@@ -211,6 +211,12 @@ class Media(private val app: IrChad) {
         }
     }
 
+    /** An admin replaced the image at `url` (D110): fetch it again when it's next drawn. */
+    fun forget(network: String, url: String) {
+        synchronized(images) { images.remove("$network $url") }
+        tick.value += 1
+    }
+
     /** The network's icon (`Network.icon`), always fetched, like desktop's. */
     fun icon(network: String, url: String): Img = synchronized(images) {
         cached("$network $url") ?: Img.Loading.also {

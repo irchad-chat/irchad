@@ -281,6 +281,9 @@ impl App {
                             error: None,
                         });
                     }
+                    if self.view.nets[ni].info.admin && ui.button("Manage server…").clicked() {
+                        self.open_admin(network.clone());
+                    }
                     if ui.button("Browse channels…").clicked() {
                         self.browse = Some(ChannelBrowser::new(network.clone()));
                         self.send(&network, NetCommand::ListChannels);

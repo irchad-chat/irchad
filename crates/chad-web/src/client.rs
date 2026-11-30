@@ -138,6 +138,7 @@ impl Client {
             meetings: false,
             emoji: false,
             receipts: false,
+            admin: false,
             lag_ms: None,
         };
         // No cache: history comes from chathistory on every page load.

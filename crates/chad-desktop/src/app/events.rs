@@ -371,6 +371,10 @@ impl App {
             | Event::Sounds { .. }
             | Event::Emoji { .. }
             | Event::PushAvailable { .. } => {}
+            ev @ (Event::Admin { .. }
+            | Event::AdminConfig { .. }
+            | Event::AdminConfigSaved { .. }
+            | Event::AdminChanged { .. }) => self.admin_event(ev),
         }
     }
 

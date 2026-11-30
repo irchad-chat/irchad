@@ -289,6 +289,7 @@ pub fn discovered(net: &mut Net, d: &Discovery, guest: bool) {
     net.info.games = d.chadd.games && !guest;
     net.info.meetings = d.chadd.meetings && !guest;
     net.info.emoji = d.chadd.emoji;
+    net.info.admin = d.chadd.admin && !guest;
 }
 
 /// Registered: a line from the server into `net`. `Err` ends the connection.
@@ -335,6 +336,7 @@ mod tests {
                 meetings: false,
                 emoji: false,
                 receipts: false,
+                admin: false,
                 lag_ms: None,
             },
         )
