@@ -8,6 +8,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.ActivityNotFoundException
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -47,6 +48,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationCompat
 import androidx.core.app.Person
+import androidx.core.app.RemoteInput
 import androidx.core.app.ServiceCompat
 import androidx.core.content.LocusIdCompat
 import androidx.core.content.pm.ShortcutInfoCompat
@@ -61,6 +63,7 @@ import party.gentoo.irchad.core.Push
 import party.gentoo.irchad.core.PushSubscription
 import party.gentoo.irchad.core.readPush
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.concurrent.thread
 
 /** How DMs and mentions reach the phone while IrChad is in the background (D39). */
 enum class Background { PUSH, SOCKET, OFF }
@@ -218,6 +221,37 @@ class Notifier(private val app: IrChad) {
         nm.notify(tag, ID, build(network, target, style, read = true))
     }
 
+    /**
+     * Reply ([reply]) or Mark read (null) from a notification, off the main
+     * thread. A paused connection drops commands (D39), so wake it and wait.
+     */
+    fun act(network: String, target: String, reply: String?) {
+        if (reply == null) dismiss(network, target)
+        app.client.background(false)
+        val up = (0 until WAKE_TRIES).any { i ->
+            if (i > 0) Thread.sleep(WAKE_STEP_MS)
+            app.client.networks().any { it.network == network && it.status == null }
+        }
+        if (up) {
+            reply?.let { app.client.send(network, target, it, null, emptyList()) }
+            app.client.markRead(network, target)
+            if (reply != null) dismiss(network, target)
+        } else if (reply != null) {
+            unsent(network, target, reply)
+        }
+        // Pause again later, as when the app leaves the screen.
+        main.post { started() }
+    }
+
+    /** The reply didn't go out: say so in its notification, so the text isn't lost. */
+    private fun unsent(network: String, target: String, text: String) {
+        val old = nm.activeNotifications.firstOrNull { it.tag == tag(network, target) && it.id == ID }?.notification
+        val style = old?.let { NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(it) }
+            ?: NotificationCompat.MessagingStyle(Person.Builder().setName("You").build())
+        style.addMessage("Not sent: $text", System.currentTimeMillis(), null as Person?)
+        nm.notify(tag(network, target), ID, build(network, target, style, read = false))
+    }
+
     /** Forgets [network]'s conversations: notifications, bubbles and shortcuts. */
     fun forget(network: String) {
         val prefix = "$network\n"
@@ -321,6 +355,27 @@ class Notifier(private val app: IrChad) {
             .setAutoCancel(true)
             .setSilent(read)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+        // Reply and Mark read, also what watches (Wear OS, Pebble, Garmin) offer.
+        fun action(name: String, mutable: Int) = PendingIntent.getBroadcast(
+            app, tag.hashCode(),
+            Intent(app, ActionReceiver::class.java).setAction(name).setIdentifier(tag)
+                .putExtra(EXTRA_NETWORK, network).putExtra(EXTRA_TARGET, target),
+            mutable or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        b.addAction(
+            NotificationCompat.Action.Builder(R.drawable.ic_chat, "Reply", action(ACTION_REPLY, PendingIntent.FLAG_MUTABLE))
+                .addRemoteInput(RemoteInput.Builder(KEY_REPLY).setLabel("Reply").build())
+                .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_REPLY)
+                .setAllowGeneratedReplies(true)
+                .setShowsUserInterface(false)
+                .build(),
+        )
+        b.addAction(
+            NotificationCompat.Action.Builder(R.drawable.ic_chat, "Mark read", action(ACTION_READ, PendingIntent.FLAG_IMMUTABLE))
+                .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_MARK_AS_READ)
+                .setShowsUserInterface(false)
+                .build(),
+        )
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             // The person for a DM, the network's icon for a channel.
             val icon = (
@@ -359,13 +414,36 @@ class Notifier(private val app: IrChad) {
     companion object {
         const val EXTRA_NETWORK = "party.gentoo.irchad.NETWORK"
         const val EXTRA_TARGET = "party.gentoo.irchad.TARGET"
+        const val ACTION_REPLY = "party.gentoo.irchad.REPLY"
+        const val ACTION_READ = "party.gentoo.irchad.MARK_READ"
+        const val KEY_REPLY = "reply"
         private const val CHANNEL = "messages"
+        /** Waiting for a paused connection to come back: 40 × 200 ms, inside a receiver's 10 s. */
+        private const val WAKE_TRIES = 40
+        private const val WAKE_STEP_MS = 200L
         private const val ID = 3
         /** Notification and shortcut pictures, in pixels. */
         private const val ICON_PX = 192
         private const val TAG = "irchad"
         /** How long the app may be away before its connections drop. */
         private const val PAUSE_MS = 60_000L
+    }
+}
+
+/** A message notification's Reply and Mark read, from the shade or a watch. */
+class ActionReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val app = context.applicationContext as IrChad
+        val network = intent.getStringExtra(Notifier.EXTRA_NETWORK) ?: return
+        val target = intent.getStringExtra(Notifier.EXTRA_TARGET) ?: return
+        val reply = when (intent.action) {
+            Notifier.ACTION_REPLY -> RemoteInput.getResultsFromIntent(intent)
+                ?.getCharSequence(Notifier.KEY_REPLY)?.toString()?.trim()?.takeIf { it.isNotEmpty() } ?: return
+            Notifier.ACTION_READ -> null
+            else -> return
+        }
+        val done = goAsync()
+        thread { try { app.notifier.act(network, target, reply) } finally { done.finish() } }
     }
 }
 

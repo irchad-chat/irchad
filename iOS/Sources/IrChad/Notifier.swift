@@ -6,6 +6,10 @@ import UserNotifications
 /// iOS gives a background task about 30 s, so this ends it in time.
 private let pauseAfter = Duration.seconds(20)
 
+private let messageCategory = "message"
+private let replyAction = "reply"
+private let readAction = "read"
+
 /// Message notifications from the live connection, and pausing the
 /// connections in the background (D39, D49).
 ///
@@ -27,6 +31,14 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     override init() {
         super.init()
         UNUserNotificationCenter.current().delegate = self
+        // Reply and Mark read, also what an Apple Watch offers.
+        let reply = UNTextInputNotificationAction(
+            identifier: replyAction, title: "Reply", options: [],
+            textInputButtonTitle: "Send", textInputPlaceholder: "Message")
+        let read = UNNotificationAction(identifier: readAction, title: "Mark read", options: [])
+        UNUserNotificationCenter.current().setNotificationCategories([
+            UNNotificationCategory(identifier: messageCategory, actions: [reply, read], intentIdentifiers: []),
+        ])
     }
 
     func askPermission() {
@@ -97,6 +109,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         c.body = text
         c.sound = .default
         c.threadIdentifier = thread(network, target)
+        c.categoryIdentifier = messageCategory
         c.userInfo = ["network": network, "target": target]
         let req = UNNotificationRequest(identifier: UUID().uuidString, content: c, trigger: nil)
         UNUserNotificationCenter.current().add(req)
@@ -122,7 +135,47 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     ) async {
         let info = response.notification.request.content.userInfo
         guard let network = info["network"] as? String, let target = info["target"] as? String else { return }
-        await MainActor.run { model.focus = Sel(network: network, target: target) }
+        switch response.actionIdentifier {
+        case replyAction:
+            let text = (response as? UNTextInputNotificationResponse)?.userText
+                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            if !text.isEmpty { await act(network: network, target: target, reply: text) }
+        case readAction:
+            await act(network: network, target: target, reply: nil)
+        default:
+            await MainActor.run { model.focus = Sel(network: network, target: target) }
+        }
+    }
+
+    /// Reply (`reply`) or Mark read (nil) from a notification. A paused
+    /// connection drops commands (D39), so wake it and wait; iOS keeps the
+    /// app running until this returns.
+    private func act(network: String, target: String, reply: String?) async {
+        if reply == nil { dismiss(network: network, target: target) }
+        model.client.background(on: false)
+        var up = false
+        for i in 0..<40 {
+            if i > 0 { try? await Task.sleep(for: .milliseconds(200)) }
+            up = model.client.networks().contains { $0.network == network && $0.status == nil }
+            if up { break }
+        }
+        if up {
+            if let reply { model.client.send(network: network, target: target, text: reply, replyTo: nil, mentions: []) }
+            model.client.markRead(network: network, target: target)
+            if reply != nil { dismiss(network: network, target: target) }
+            // Give the core a moment to write it before pausing again.
+            try? await Task.sleep(for: .seconds(1))
+        } else if let reply {
+            // Not sent: say so, so the text isn't lost.
+            let c = UNMutableNotificationContent()
+            c.title = "Not sent to \(target)"
+            c.body = reply
+            c.threadIdentifier = thread(network, target)
+            c.userInfo = ["network": network, "target": target]
+            try? await UNUserNotificationCenter.current()
+                .add(UNNotificationRequest(identifier: UUID().uuidString, content: c, trigger: nil))
+        }
+        if !visible { model.client.background(on: true) }
     }
 
     nonisolated func userNotificationCenter(

@@ -74,6 +74,9 @@
                 android:value="Keeps the chat connection open for message notifications when no UnifiedPush distributor is installed." />
         </service>
         <receiver
+            android:name=".ActionReceiver"
+            android:exported="false" />
+        <receiver
             android:name=".BootReceiver"
             android:exported="false">
             <intent-filter>
