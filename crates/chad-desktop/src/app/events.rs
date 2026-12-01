@@ -173,7 +173,9 @@ impl App {
                 } else {
                     channel.clone()
                 };
-                if !ctx.input(|i| i.focused) {
+                if !ctx.input(|i| i.focused)
+                    && self.settings.notify != crate::settings::Notify::Never
+                {
                     platform::notify(format!("{from} invited you"), format!("to {what}"));
                 }
                 // D14: one card per channel, and only a few.

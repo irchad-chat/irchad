@@ -97,8 +97,13 @@ pub fn notify(summary: String, body: String) {
     tokio::task::spawn_blocking(move || {
         let mut n = notify_rust::Notification::new();
         n.appname("IrChad").summary(&summary).body(&body);
+        // The OS plays it, so the user's sound scheme and Do Not Disturb apply.
         #[cfg(windows)]
-        n.app_id(APP_ID);
+        n.app_id(APP_ID).sound_name("IM");
+        #[cfg(all(unix, not(target_os = "macos")))]
+        n.sound_name("message-new-instant");
+        #[cfg(target_os = "macos")]
+        n.sound_name("NSUserNotificationDefaultSoundName");
         let r = n.show();
         if let Err(e) = r {
             tracing::warn!("notification: {e}");
