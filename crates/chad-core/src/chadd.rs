@@ -402,7 +402,8 @@ pub async fn upload(api: &Url, session: &str, name: &str, bytes: Vec<u8>) -> Res
         })
         .collect();
     let body = Body::Raw {
-        bytes,
+        // Stripped here, not by chadd, because chadd isn't trusted (D14, D115).
+        bytes: crate::scrub::strip(bytes),
         disposition: format!("attachment; filename*=UTF-8''{quoted}"),
     };
     let r: UploadResponse =

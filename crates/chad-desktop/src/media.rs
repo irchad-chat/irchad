@@ -643,5 +643,9 @@ mod tests {
         e.write_image(&[0; 20 * 10 * 3], 20, 10, image::ExtendedColorType::Rgb8)
             .unwrap();
         assert_eq!(decode(&jpg, 800).unwrap()[0].0.size, [10, 20]);
+        // Upload stripping (D115) keeps the photo decodable and upright.
+        let stripped = chad_core::scrub::strip(jpg.clone());
+        assert_ne!(stripped, jpg);
+        assert_eq!(decode(&stripped, 800).unwrap()[0].0.size, [10, 20]);
     }
 }

@@ -22,6 +22,7 @@ pub mod music;
 mod net;
 pub mod oauth;
 mod platform;
+pub mod scrub;
 pub mod secrets;
 pub mod server_settings;
 mod store;
@@ -36,10 +37,10 @@ use tokio::sync::mpsc;
 use url::Url;
 
 pub use chad_proto::chadd::{AdminInfo, Game, Gif, GifPage, LinkPreview, Sound, emoji_name};
+pub use chad_proto::discovery::Registration;
 pub use chad_proto::meeting;
 pub use chad_proto::one_line;
 pub use chadd::AdminAsset;
-pub use chad_proto::discovery::Registration;
 pub use server_settings::ServerSettings;
 
 /// Discord's game list as chadd last sent it; clients keep it to send `etag` back.
