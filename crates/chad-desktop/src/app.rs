@@ -157,6 +157,8 @@ pub struct App {
     away_sent: bool,
     /// Rich Presence listener, while `share_activity` is on.
     rpc: Option<platform::rpc::Rpc>,
+    /// "Playing IrChad" in Discord, while `show_in_discord` is on.
+    discord: Option<platform::rpc::Discord>,
     /// Running programs and media players, while sharing either.
     poll: Option<platform::presence::Poll>,
     /// Discord's game list, from a chadd that serves it; the poller reads it too.
@@ -591,6 +593,7 @@ impl App {
             }),
             away_sent: false,
             rpc: None,
+            discord: None,
             poll: None,
             games: tokio::sync::watch::Sender::new(None),
             games_asked: None,

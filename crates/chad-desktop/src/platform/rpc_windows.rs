@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use tokio::net::windows::named_pipe::ServerOptions;
+use tokio::net::windows::named_pipe::{ClientOptions, NamedPipeClient, ServerOptions};
 use tokio::task::JoinHandle;
 
 use super::rpc::{Clients, SLOTS, Shared};
@@ -15,6 +15,13 @@ impl Drop for Listener {
     fn drop(&mut self) {
         self.0.abort();
     }
+}
+
+/// Discord's pipe in `slot`.
+pub async fn connect(slot: u32) -> Option<NamedPipeClient> {
+    ClientOptions::new()
+        .open(format!(r"\\.\pipe\discord-ipc-{slot}"))
+        .ok()
 }
 
 /// Takes the highest free slot: SDKs try from 0 up, so a Discord that starts

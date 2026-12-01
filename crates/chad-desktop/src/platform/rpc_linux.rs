@@ -31,6 +31,18 @@ fn dir() -> PathBuf {
         .map_or_else(|| "/tmp".into(), PathBuf::from)
 }
 
+/// Discord's socket in `slot`, wherever this Discord (native, Flatpak, Snap)
+/// keeps it.
+pub async fn connect(slot: u32) -> Option<tokio::net::UnixStream> {
+    let name = format!("discord-ipc-{slot}");
+    for sub in ["", "app/com.discordapp.Discord", "snap.discord"] {
+        if let Ok(s) = tokio::net::UnixStream::connect(dir().join(sub).join(&name)).await {
+            return Some(s);
+        }
+    }
+    None
+}
+
 /// Takes the highest free slot: SDKs try from 0 up, so a Discord that starts
 /// after us still gets the lower one and the games.
 pub fn listen(shared: Arc<Shared>) -> Option<Listener> {

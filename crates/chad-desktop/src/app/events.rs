@@ -648,6 +648,67 @@ impl App {
         self.games_error = None;
     }
 
+    /// What Discord shows: IrChad, and with `discord_details` the server
+    /// (with its call, else the one open) and voice channel.
+    fn discord_activity(&self) -> serde_json::Value {
+        let mut a = serde_json::json!({
+            "assets": { "large_image": "irchad", "large_text": "IrChad" },
+            "buttons": [{ "label": "Get IrChad", "url": "https://irchad.chat" }],
+        });
+        let call = match &self.view.call {
+            Some((net, VoiceState::Connected { channel })) => Some((net, channel)),
+            _ => None,
+        };
+        let net = call.map(|(n, _)| n).or(self.current.as_ref());
+        let Some(i) = net
+            .filter(|_| self.settings.discord_details)
+            .and_then(|n| self.net_idx(n))
+        else {
+            return a;
+        };
+        let info = &self.view.nets[i].info;
+        // Server-sent: one line, and short enough for Discord's 128 and 32.
+        let name = chad_core::one_line(&info.name, 64);
+        a["details"] = match call {
+            Some((_, ch)) if chad_core::meeting::is_meeting(ch) => "In a meeting".into(),
+            Some((_, ch)) => format!("In voice: {}", chad_core::one_line(ch, 64)).into(),
+            None => "Chatting".into(),
+        };
+        // "2 of 5": in the call, of everyone in its channel. The id groups
+        // friends in the same call.
+        if let Some((net, ch)) = call
+            && !chad_core::meeting::is_meeting(ch)
+            && let Some(n) = self
+                .voice
+                .call()
+                .map(|c| c.participants.len())
+                .filter(|&n| n > 0)
+        {
+            let max = self
+                .view
+                .buf(net, ch)
+                .and_then(|b| b.members.as_ref())
+                .map_or(n, |m| m.len().max(n));
+            let id: String = format!("{net}/{ch}").chars().take(128).collect();
+            a["party"] = serde_json::json!({ "id": id, "size": [n, max] });
+        }
+        if name.chars().count() >= 2 {
+            a["state"] = format!("on {name}").into();
+            if let Some(icon) = info.icon.as_ref().filter(|u| u.scheme() == "https") {
+                a["assets"]["small_image"] = icon.as_str().into();
+                a["assets"]["small_text"] = name.clone().into();
+            }
+        }
+        if info.network.starts_with("https://") {
+            let label: String = format!("Join {name}").chars().take(32).collect();
+            a["buttons"]
+                .as_array_mut()
+                .expect("buttons")
+                .push(serde_json::json!({ "label": label, "url": info.network }));
+        }
+        a
+    }
+
     fn activity(&mut self, ctx: &egui::Context) {
         const ACTIVITY_EVERY: Duration = Duration::from_secs(15);
         // chadd has no list for a while after it starts, or when Discord fails it.
@@ -657,6 +718,15 @@ impl App {
                 let ctx = ctx.clone();
                 platform::rpc::Rpc::start(move || ctx.request_repaint())
             });
+        }
+        if self.settings.show_in_discord != self.discord.is_some() {
+            self.discord = self
+                .settings
+                .show_in_discord
+                .then(platform::rpc::Discord::start);
+        }
+        if let Some(d) = &self.discord {
+            d.set(self.discord_activity());
         }
         let looks_for = (self.settings.share_activity, self.settings.share_music);
         let players = &self.settings.music_players;

@@ -2,6 +2,8 @@
 //! IPC socket (`discord-ipc-N`) and keep what their `SET_ACTIVITY` says.
 //! Opt-in (`Settings::share_activity`). Protocol as in arRPC: frames are
 //! `u32 LE opcode, u32 LE length, JSON`. The socket or pipe itself is per OS.
+//!
+//! And sent: [`Discord`] tells a running Discord that we're playing IrChad.
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -95,15 +97,126 @@ impl Rpc {
     }
 }
 
+/// IrChad's own Discord application.
+const IRCHAD_APP: &str = "1571365831345185029";
+/// How often to look for a Discord that isn't running yet.
+const DISCORD_RETRY: Duration = Duration::from_secs(30);
+
+/// "Playing IrChad" in Discord while this lives; dropping it hangs up, which
+/// clears it.
+pub struct Discord {
+    task: tokio::task::JoinHandle<()>,
+    tx: watch::Sender<Value>,
+}
+
+impl Drop for Discord {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+impl Discord {
+    pub fn start() -> Self {
+        let since = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        let (tx, rx) = watch::channel(json!({}));
+        let task = tokio::spawn(async move {
+            loop {
+                for i in 0..SLOTS {
+                    if let Some(s) = connect(i).await {
+                        let r = show(s, since, rx.clone()).await;
+                        tracing::debug!("discord-ipc-{i}: {r:?}");
+                    }
+                }
+                tokio::time::sleep(DISCORD_RETRY).await;
+            }
+        });
+        Self { task, tx }
+    }
+
+    /// The activity to show (Discord's `activity` object, less `timestamps`).
+    pub fn set(&self, activity: Value) {
+        self.tx.send_if_modified(|cur| {
+            let changed = *cur != activity;
+            *cur = activity;
+            changed
+        });
+    }
+}
+
+/// Sets our activity, and again whenever it changes, until Discord hangs up.
+async fn show<S: AsyncRead + AsyncWrite + Unpin>(
+    mut s: S,
+    since: u64,
+    mut rx: watch::Receiver<Value>,
+) -> std::io::Result<()> {
+    // Discord allows 5 SET_ACTIVITY per 20 s; later changes wait and coalesce.
+    const EVERY: Duration = Duration::from_secs(4);
+    write(
+        &mut s,
+        HANDSHAKE,
+        &json!({ "v": 1, "client_id": IRCHAD_APP }),
+    )
+    .await?;
+    let (_, body) = tokio::time::timeout(HANDSHAKE_WAIT, read_frame(&mut s))
+        .await
+        .map_err(|_| bad("no READY"))??;
+    let v: Value = serde_json::from_slice(&body)?;
+    if v["evt"] != "READY" {
+        return Err(bad("no READY"));
+    }
+    // Our own listener (or another IrChad's), not Discord: see `ready()`.
+    if v["data"]["user"]["id"] == "0" {
+        return Err(bad("an IrChad, not Discord"));
+    }
+    let (mut r, mut w) = tokio::io::split(s);
+    let read = async {
+        loop {
+            match read_frame(&mut r).await? {
+                (CLOSE, _) => return Ok(()),
+                (_, body) => {
+                    let v: Value = serde_json::from_slice(&body).unwrap_or_default();
+                    if v["evt"] == "ERROR" {
+                        tracing::warn!("discord: {}", v["data"]);
+                    }
+                }
+            }
+        }
+    };
+    let send = async {
+        rx.mark_changed();
+        while rx.changed().await.is_ok() {
+            let mut activity = rx.borrow_and_update().clone();
+            activity["timestamps"] = json!({ "start": since });
+            let set = json!({ "cmd": "SET_ACTIVITY", "nonce": "1", "args": {
+                "pid": std::process::id(),
+                "activity": activity,
+            }});
+            write(&mut w, FRAME, &set).await?;
+            tokio::time::sleep(EVERY).await;
+        }
+        Ok(())
+    };
+    tokio::select! {
+        r = read => r,
+        r = send => r,
+    }
+}
+
 #[cfg(target_os = "linux")]
-use super::rpc_linux::{Listener, listen};
+use super::rpc_linux::{Listener, connect, listen};
 #[cfg(windows)]
-use super::rpc_windows::{Listener, listen};
+use super::rpc_windows::{Listener, connect, listen};
 
 #[cfg(not(any(target_os = "linux", windows)))]
 struct Listener;
 #[cfg(not(any(target_os = "linux", windows)))]
 fn listen(_shared: Arc<Shared>) -> Option<Listener> {
+    None
+}
+#[cfg(not(any(target_os = "linux", windows)))]
+async fn connect(_slot: u32) -> Option<tokio::io::DuplexStream> {
     None
 }
 
@@ -316,6 +429,33 @@ pub(super) mod tests {
         write(&mut game, CLOSE, &json!({})).await.unwrap();
         rx.changed().await.unwrap();
         assert_eq!(*rx.borrow(), None);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn show_skips_irchad_and_sets_activity_on_discord() {
+        let (shared, rx) = shared();
+        let (ours, theirs) = tokio::io::duplex(4096);
+        let mut irchad = Clients::new(shared);
+        irchad.add(theirs);
+        let (_tx, activity) = watch::channel(json!({}));
+        let e = show(ours, 5, activity.clone()).await.unwrap_err();
+        assert_eq!(e.to_string(), "an IrChad, not Discord");
+        assert!(!rx.has_changed().unwrap());
+
+        let (ours, mut discord) = tokio::io::duplex(4096);
+        let task = tokio::spawn(show(ours, 5, activity));
+        assert_eq!(read(&mut discord).await.1["client_id"], IRCHAD_APP);
+        let mut hi = ready();
+        hi["data"]["user"]["id"] = "42".into();
+        write(&mut discord, FRAME, &hi).await.unwrap();
+        let set = read(&mut discord).await.1;
+        assert_eq!(set["cmd"], "SET_ACTIVITY");
+        assert_eq!(set["args"]["activity"]["timestamps"]["start"], 5);
+        _tx.send(json!({ "details": "In voice" })).unwrap();
+        let set = read(&mut discord).await.1;
+        assert_eq!(set["args"]["activity"]["details"], "In voice");
+        write(&mut discord, CLOSE, &json!({})).await.unwrap();
+        assert!(task.await.unwrap().is_ok());
     }
 
     #[tokio::test]

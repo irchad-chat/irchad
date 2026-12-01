@@ -59,6 +59,10 @@ pub struct Settings {
     pub share_activity: bool,
     /// Share what a media player is playing as `chad/activity`.
     pub share_music: bool,
+    /// Show "Playing IrChad" in a running Discord.
+    pub show_in_discord: bool,
+    /// And which server and voice channel, with a button to join it.
+    pub discord_details: bool,
     /// Media players whose songs `share_music` shares: MPRIS bus names (e.g.
     /// `spotify`) on Linux, app ids (e.g. `Spotify.exe`) on Windows.
     /// Opt-in per player, so a browser tab's title never leaks by surprise.
@@ -104,6 +108,8 @@ impl Default for Settings {
             autostart: false,
             share_activity: false,
             share_music: false,
+            show_in_discord: true,
+            discord_details: false,
             music_players: Vec::new(),
             music_player_name: false,
             overlay: OverlaySettings::default(),
@@ -299,6 +305,22 @@ impl Settings {
 
                     #[cfg(any(target_os = "linux", windows))]
                     {
+                        ui.label("");
+                        ui.checkbox(&mut self.show_in_discord, "Show IrChad in Discord")
+                            .on_hover_text(
+                                "While Discord is running, your Discord profile says \
+                                 you're playing IrChad.",
+                            );
+                        ui.end_row();
+                        if self.show_in_discord {
+                            ui.label("");
+                            ui.checkbox(&mut self.discord_details, "Say where")
+                                .on_hover_text(
+                                    "The server you're on and the voice channel you're in, \
+                                     with a button to join the server.",
+                                );
+                            ui.end_row();
+                        }
                         ui.label("");
                         ui.checkbox(&mut self.share_music, "Share what I'm listening to")
                             .on_hover_text(
