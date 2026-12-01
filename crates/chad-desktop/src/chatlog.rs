@@ -387,6 +387,16 @@ impl ChatLog {
         // A jump pins on estimated heights; keep re-pinning until the rows it lands on are measured.
         let was_bottom = self.at_bottom || jumped;
         let dark = ui.visuals().dark_mode;
+        let sel = ui
+            .ctx()
+            .plugin::<egui::text_selection::LabelSelectionState>();
+        crate::textmenu::keep(
+            ui,
+            egui::Id::unique("chatlog-selection"),
+            ui.ui_contains_pointer(),
+            || Some(sel.lock().clone()).filter(|s| s.has_selection()),
+            |s| *sel.lock() = s,
+        );
         let res = area.show_viewport(ui, |ui, viewport| {
             let total = *self.prefix.last().unwrap_or(&0.0);
             ui.set_height(total);
@@ -697,7 +707,13 @@ fn row_ui(
                 let hide = inline_images(m, &parsed.links, extras)
                     .filter(|u| extras.media.image_ready(u))
                     .collect::<Vec<_>>();
-                ui.scope(|ui| body_ui(ui, m, &parsed.lines, &hide, name, dark, extras));
+                let body = ui.scope(|ui| body_ui(ui, m, &parsed.lines, &hide, name, dark, extras));
+                message_menu(
+                    ui,
+                    &body.response,
+                    ui.scope_id().with(("menu", index)),
+                    &parsed.plain,
+                );
                 if m.edited {
                     ui.label(RichText::new("(edited)").weak().small());
                 }
@@ -1025,6 +1041,45 @@ fn body_ui(
     }
 }
 
+/// The link right-clicked this frame, for [`message_menu`].
+const MENU_LINK: &str = "menu-link";
+
+/// Right-click on a message: copy the selection, the whole message, or the link under the pointer.
+fn message_menu(ui: &egui::Ui, body: &egui::Response, id: egui::Id, plain: &str) {
+    let open = (ui.input(|i| i.pointer.secondary_clicked()) && ui.rect_contains_pointer(body.rect))
+        .then(|| {
+            let link = ui.data_mut(|d| d.remove_temp::<String>(egui::Id::unique(MENU_LINK)));
+            ui.data_mut(|d| d.insert_temp(id, link));
+            egui::SetOpenCommand::Bool(true)
+        });
+    egui::Popup::menu(body)
+        .id(id)
+        .open_memory(open)
+        .at_pointer_fixed()
+        .show(|ui| {
+            let selected = ui
+                .ctx()
+                .plugin::<egui::text_selection::LabelSelectionState>()
+                .lock()
+                .has_selection();
+            if selected && ui.button("Copy").clicked() {
+                crate::textmenu::request(ui, egui::ViewportCommand::RequestCopy);
+            }
+            if ui.button("Copy message").clicked() {
+                ui.ctx().copy_text(plain.to_owned());
+            }
+            if let Some(link) = ui.data(|d| d.get_temp::<Option<String>>(id)).flatten() {
+                ui.separator();
+                if ui.button("Open link").clicked() {
+                    ui.ctx().open_url(egui::OpenUrl::new_tab(&link));
+                }
+                if ui.button("Copy link").clicked() {
+                    ui.ctx().copy_text(link);
+                }
+            }
+        });
+}
+
 /// An `@`-mention as a pill with the person's current name (D66); hovering
 /// shows the nick it was written as and the account.
 fn mention_ui(ui: &mut egui::Ui, x: &Mention, name: &str, dark: bool) {
@@ -1067,7 +1122,9 @@ fn span_ui(ui: &mut egui::Ui, m: &ChatMessage, span: &format::Span, text: &str, 
         t = t.background_color(Color32::from_rgb(r, g, b));
     }
     if span.link {
-        ui.hyperlink_to(t, &span.text);
+        if ui.hyperlink_to(t, &span.text).secondary_clicked() {
+            ui.data_mut(|d| d.insert_temp(egui::Id::unique(MENU_LINK), span.text.clone()));
+        }
     } else {
         ui.label(t);
     }

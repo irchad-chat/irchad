@@ -15,6 +15,7 @@ mod screen;
 mod settings;
 #[cfg(all(test, target_os = "linux"))]
 mod shots;
+mod textmenu;
 mod theme;
 mod update;
 mod voice;

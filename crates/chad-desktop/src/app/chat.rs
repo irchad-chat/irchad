@@ -470,6 +470,17 @@ fn composer(
             })
         });
     }
+    let hovered = ui
+        .ctx()
+        .read_response(id)
+        .is_some_and(|r| r.contains_pointer());
+    crate::textmenu::keep(
+        ui,
+        id.with("selection"),
+        hovered,
+        || egui::TextEdit::load_state(ui.ctx(), id),
+        |s| s.store(ui.ctx(), id),
+    );
     // Square buttons as tall as the one-line field beside them.
     let side = vec2(1.0, 1.0) * (ui.text_style_height(&egui::TextStyle::Body) + 24.0);
     let field = ui
@@ -525,6 +536,7 @@ fn composer(
         .inner;
     ui.data_mut(|d| d.insert_temp(open_id, field.is_open));
     let resp = field.text_edit.response.response;
+    resp.context_menu(|ui| composer_menu(ui, id, &b.ui.draft));
     if opts.focus {
         resp.request_focus();
     }
@@ -822,4 +834,34 @@ fn messages(ui: &mut egui::Ui, cx: &Pane, b: &mut Buffer, mut extras: Extras) ->
         }
     }
     out
+}
+
+/// Right-click in the composer: the usual edit actions, through the platform clipboard.
+fn composer_menu(ui: &mut egui::Ui, id: egui::Id, draft: &str) {
+    let selected = egui::TextEdit::load_state(ui.ctx(), id)
+        .and_then(|s| s.cursor.char_range())
+        .is_some_and(|r| !r.is_empty());
+    let act = |ui: &mut egui::Ui, label, cmd| {
+        if ui.button(label).clicked() {
+            ui.memory_mut(|m| m.request_focus(id));
+            crate::textmenu::request(ui, cmd);
+        }
+    };
+    if selected {
+        act(ui, "Cut", egui::ViewportCommand::RequestCut);
+        act(ui, "Copy", egui::ViewportCommand::RequestCopy);
+    }
+    act(ui, "Paste", egui::ViewportCommand::RequestPaste);
+    if !draft.is_empty()
+        && ui.button("Select all").clicked()
+        && let Some(mut s) = egui::TextEdit::load_state(ui.ctx(), id)
+    {
+        let end = egui::text::CCursor::new(draft.chars().count());
+        s.cursor.set_char_range(Some(egui::text::CCursorRange::two(
+            egui::text::CCursor::new(0),
+            end,
+        )));
+        s.store(ui.ctx(), id);
+        ui.memory_mut(|m| m.request_focus(id));
+    }
 }
