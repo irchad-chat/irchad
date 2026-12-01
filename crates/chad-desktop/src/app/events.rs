@@ -657,6 +657,17 @@ impl App {
             "assets": { "large_image": "irchad", "large_text": "IrChad" },
             "buttons": [{ "label": "Get IrChad", "url": "https://irchad.chat" }],
         });
+        // A public share's link is for anyone (D87); Discord takes up to 512.
+        if let Some(link) = self
+            .stream_link
+            .as_ref()
+            .filter(|u| u.scheme() == "https" && u.as_str().len() <= 512)
+        {
+            a["buttons"].as_array_mut().expect("buttons").insert(
+                0,
+                serde_json::json!({ "label": "Watch my stream", "url": link.as_str() }),
+            );
+        }
         let call = match &self.view.call {
             Some((net, VoiceState::Connected { channel })) => Some((net, channel)),
             _ => None,
@@ -703,10 +714,13 @@ impl App {
         }
         if info.network.starts_with("https://") {
             let label: String = format!("Join {name}").chars().take(32).collect();
-            a["buttons"]
-                .as_array_mut()
-                .expect("buttons")
-                .push(serde_json::json!({ "label": label, "url": info.network }));
+            // Discord shows two: "Get IrChad", last, is the one to drop.
+            let b = a["buttons"].as_array_mut().expect("buttons");
+            b.insert(
+                b.len() - 1,
+                serde_json::json!({ "label": label, "url": info.network }),
+            );
+            b.truncate(2);
         }
         a
     }
