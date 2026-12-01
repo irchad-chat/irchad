@@ -78,7 +78,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.ScreenShare
+import androidx.compose.material.icons.automirrored.filled.ScreenShare
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
@@ -2101,7 +2101,7 @@ private fun ActivityLine(a: ShownActivity, music: Music?) {
         ActivityKind.GAME -> Icons.Default.SportsEsports to Color(0xFF5865F2)
         ActivityKind.MUSIC -> Icons.Default.MusicNote to Color(0xFF23A55A)
         ActivityKind.VIDEO -> Icons.Default.PlayArrow to Color(0xFFDA373C)
-        ActivityKind.SCREEN -> Icons.Default.ScreenShare to Color(0xFFA082EB)
+        ActivityKind.SCREEN -> Icons.AutoMirrored.Filled.ScreenShare to Color(0xFFA082EB)
     }
     val url = music?.url
     Row(
