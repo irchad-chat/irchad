@@ -67,6 +67,7 @@ If your account is listed in `[admin]` → `accounts`, the network's **⋯** men
 | Long pasted messages | `limits.multiline.max-bytes`, `limits.multiline.max-lines` | Pastes are split into more messages |
 | [Deleting your data with your account](/docs/getting-started#leaving-a-network-deleting-your-account) | `history.retention.enable-account-indexing: true` | Only the account is removed |
 | [Push notifications](/docs/mobile#notifications) on Android | `webpush.enabled: true` | Use "Stay connected" instead |
+| [No phone push for what you read on the desktop](/docs/mobile#push-while-youre-at-the-desktop) | `webpush.delay`, e.g. `60s` | The phone is pushed every DM and mention at once, even while you're reading it on the desktop |
 | Sign in with Discord | `accounts.jwt-auth.enabled: true`, `autocreate: false`, an `eddsa` token with chadd's public key, `account-claims: ["account"]`, `validate-aud: ["irchad-ergo"]` | "… doesn't support logging in." after Discord |
 
 ## Set per channel

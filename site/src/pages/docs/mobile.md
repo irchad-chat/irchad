@@ -27,7 +27,23 @@ Android closes an app's connection in the background, so the app asks once how y
 
 A push for an encrypted DM says "🔒 Encrypted message, open IrChad to read". The text is decrypted when you open the app.
 
-> **Server setting:** push needs `ircd.yaml` → `webpush.enabled: true`.
+> **Server setting:** push needs `ircd.yaml` → `webpush.enabled: true`. `webpush.delay` sets the delay below; ergo's default is `0s`, which pushes everything at once.
+
+#### Push while you're at the desktop
+
+The network holds each push for its **webpush delay**, then sends it only if you haven't read that conversation on another device yet.
+The desktop app counts a conversation as read when it's open, scrolled to the bottom, and the window has focus.
+So for a DM or mention, depending on what the desktop is doing:
+
+| The desktop app when it arrives | Desktop notifies | Phone notifies (Push) |
+|---|---|---|
+| Conversation open, scrolled to the bottom, window focused | No | No |
+| Conversation open but scrolled up, window focused | No | After the delay, unless you scroll to the bottom first |
+| Conversation open and on screen, another app focused | No | After the delay, unless you click into IrChad first |
+| Another conversation open, or window minimized or covered | Yes, right away | After the delay, unless you open the conversation first |
+| Closed | — | After the delay |
+
+With **Stay connected**, the phone doesn't use push, so it notifies right away whatever the desktop is doing.
 
 ## iOS and iPadOS
 
