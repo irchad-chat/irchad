@@ -31,6 +31,9 @@ pub struct Music {
     pub start: u64,
     pub length: u32,
     pub url: Option<Url>,
+    /// The track's artist, sent apart as `chad/artist` so lists can show it
+    /// without parsing the activity line. Not part of [`Music::encode`].
+    pub artist: Option<String>,
 }
 
 impl Music {
@@ -40,7 +43,12 @@ impl Music {
         let start = it.next()?.parse().ok()?;
         let length = it.next()?.parse().ok().filter(|l| *l <= MAX_LENGTH)?;
         let url = it.next().and_then(link);
-        it.next().is_none().then_some(Self { start, length, url })
+        it.next().is_none().then_some(Self {
+            start,
+            length,
+            url,
+            artist: None,
+        })
     }
 
     pub fn encode(&self) -> String {

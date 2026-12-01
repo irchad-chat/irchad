@@ -73,6 +73,9 @@ pub const ACTIVITY_KEY: &str = "chad/activity";
 const MAX_ACTIVITY: usize = 128;
 /// Metadata key: the track behind the activity ([`crate::Music`]).
 pub const MUSIC_KEY: &str = "chad/music";
+/// Metadata key: the artist of that track, plain text.
+pub const ARTIST_KEY: &str = "chad/artist";
+const MAX_ARTIST: usize = 60;
 /// Metadata key: `1` if the account sends read receipts in DMs (D68).
 pub const RECEIPTS_KEY: &str = "chad/receipts";
 /// The client tag on a read receipt: the msgid read up to.

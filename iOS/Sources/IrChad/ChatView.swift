@@ -761,16 +761,22 @@ extension Color {
     }
 }
 
-/// Someone's activity, with its track's progress ticking under it.
+/// Someone's activity, with its track's progress ticking under it. `short`,
+/// for lists, shows only a song's artist.
 struct ActivityLine: View {
-    let text: String
+    let activity: ShownActivity
     let music: Music?
+    var short = false
 
     var body: some View {
-        Label(text, systemImage: icon)
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            .lineLimit(1)
+        Label {
+            Text(short ? activity.short : activity.text)
+        } icon: {
+            Image(systemName: icon.0).foregroundStyle(icon.1)
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .lineLimit(1)
         if let music, music.length > 0 {
             TimelineView(.periodic(from: .now, by: 1)) { ctx in
                 ProgressView(value: Double(at(music, ctx.date)), total: Double(music.length))
@@ -779,10 +785,14 @@ struct ActivityLine: View {
         }
     }
 
-    private var icon: String {
-        if text.hasPrefix("Listening to") { return "music.note" }
-        if text.hasPrefix("Watching") { return "play.tv" }
-        return "gamecontroller.fill"
+    /// Desktop's theme colors for each kind (D116).
+    private var icon: (String, Color) {
+        switch activity.kind {
+        case .game: ("gamecontroller.fill", Color(rgb: 0x5865F2))
+        case .music: ("music.note", Color(rgb: 0x23A55A))
+        case .video: ("play.tv", Color(rgb: 0xDA373C))
+        case .screen: ("rectangle.on.rectangle", Color(rgb: 0xA082EB))
+        }
     }
 
     private func at(_ m: Music, _ date: Date) -> UInt64 {
@@ -818,8 +828,8 @@ private struct MemberRow: View {
                         }
                         Text(m.shown).foregroundStyle(m.away ? .secondary : .primary)
                     }
-                    if let a = p.activity {
-                        ActivityLine(text: a, music: nil) // progress is for the profile card
+                    if let a = p.shownActivity {
+                        ActivityLine(activity: a, music: nil, short: true) // progress is for the profile card
                     }
                 }
             }

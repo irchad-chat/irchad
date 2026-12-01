@@ -422,9 +422,8 @@ impl App {
         });
         // What everyone sees as our activity (settings → General → Activity).
         if let Some(a) = self.activity_sent.0.as_deref().filter(|a| !a.is_empty()) {
-            let line = format!("{} {a}", crate::presence::icon(a));
-            ui.add(egui::Label::new(RichText::new(line).small().weak()).truncate())
-                .on_hover_text(a);
+            let line = crate::presence::label(ui, a, self.music_sent.as_ref(), true, true);
+            ui.add(egui::Label::new(line).truncate()).on_hover_text(a);
         }
         ui.add_space(4.0);
     }
@@ -896,11 +895,12 @@ fn member_row(
         (room - marks.size().x - BADGE_GAP).max(0.0),
     );
     let sub = profile.and_then(|p| p.activity.as_deref()).map(|a| {
-        let t = format!("{} {a}", crate::presence::icon(a));
-        line(
-            RichText::new(t).small().weak(),
-            egui::TextStyle::Small,
+        let job = crate::presence::label(ui, a, profile.and_then(|p| p.music.as_ref()), true, true);
+        egui::WidgetText::from(job).into_galley(
+            ui,
+            Some(egui::TextWrapMode::Truncate),
             room,
+            egui::TextStyle::Small,
         )
     });
     let high = title.size().y + sub.as_ref().map_or(0.0, |s| s.size().y + 1.0);

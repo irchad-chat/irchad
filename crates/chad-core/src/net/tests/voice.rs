@@ -219,7 +219,7 @@ fn profiles_and_away() {
     feed(&mut n, ":carol!u@h JOIN #dev * :c");
     assert_eq!(
         out(&mut n),
-        ["METADATA carol GET display-name avatar chad/activity chad/music"]
+        ["METADATA carol GET display-name avatar chad/activity chad/music chad/artist"]
     );
 
     n.command(NetCommand::SetDisplayName {
@@ -277,6 +277,7 @@ fn activity() {
         out(&mut n),
         [
             "METADATA * SET chad/music",
+            "METADATA * SET chad/artist",
             "METADATA * SET chad/activity",
             "METADATA * SET chad/activity :Playing Celeste",
             "METADATA * SET chad/activity",
@@ -301,7 +302,11 @@ fn music() {
     n.caps.handle(&line("CAP * ACK :draft/metadata-2"));
     n.attach("bob");
     out(&mut n);
-    let song = crate::Music::parse("100 200 https://open.spotify.com/track/x");
+    let song =
+        crate::Music::parse("100 200 https://open.spotify.com/track/x").map(|m| crate::Music {
+            artist: Some("Bring Me The Horizon\n".into()),
+            ..m
+        });
     let set = |n: &mut Net, t: &str, m: &Option<crate::Music>| {
         n.command(NetCommand::SetActivity {
             text: Some(t.to_owned()),
@@ -316,8 +321,10 @@ fn music() {
         out(&mut n),
         [
             "METADATA * SET chad/music :100 200 https://open.spotify.com/track/x",
+            "METADATA * SET chad/artist :Bring Me The Horizon",
             "METADATA * SET chad/activity :Listening to X",
             "METADATA * SET chad/music",
+            "METADATA * SET chad/artist",
             "METADATA * SET chad/activity :Playing Celeste",
         ]
     );
@@ -333,6 +340,13 @@ fn music() {
         ":s 761 * alice chad/music * :5 60 https://evil.example/",
     );
     assert_eq!(music(&mut n), Some(crate::Music::parse("5 60")));
+    // The artist rides along in either order, cleaned up like any text.
+    feed(&mut n, ":s 761 * alice chad/artist * :\x02Z\x02 ");
+    let mut m = music(&mut n).flatten().unwrap();
+    assert_eq!(m.artist.as_deref(), Some("Z"));
+    feed(&mut n, ":s 766 * alice chad/artist");
+    m = music(&mut n).flatten().unwrap();
+    assert_eq!(m.artist, None);
     feed(&mut n, ":s 761 * alice chad/music * :lol");
     assert_eq!(music(&mut n), Some(None));
 }

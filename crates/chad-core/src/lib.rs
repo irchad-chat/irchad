@@ -6,6 +6,7 @@
 //! as the server spells it, compared under the network's casemapping.
 
 // The IO half (sockets, HTTP, the tokio task) isn't ported to the browser yet; chad-web drives `Net` itself.
+pub mod activity;
 pub mod chadd;
 pub mod complete;
 #[cfg(not(target_arch = "wasm32"))]

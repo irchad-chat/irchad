@@ -76,12 +76,21 @@ pub fn custom_game(paths: &[String], custom: &[String]) -> Option<String> {
 
 /// The line to share, best source first (empty for nothing), and the track
 /// behind it when it's the media player's. `on` adds the player's name.
+/// `sharing` (what our screen share is of) beats them all.
 pub fn line(
     rich: Option<String>,
     game: Option<&str>,
     music: Option<&Track>,
     on: bool,
+    sharing: Option<&str>,
 ) -> (String, Option<Music>) {
+    if let Some(what) = sharing {
+        let l = match game.filter(|g| shows(what, g)) {
+            Some(g) => format!("{STREAMING}{g}"),
+            None => SHARING.to_owned(),
+        };
+        return (l, None);
+    }
     if let Some(l) = rich.or_else(|| game.map(|g| format!("Playing {g}"))) {
         return (l, None);
     }
@@ -96,10 +105,61 @@ pub fn line(
     (line, Some(t.music.clone()))
 }
 
+use chad_core::activity::{Kind, SHARING, STREAMING};
+
+/// Whether a share of `what` (window title, audio app name) is of `game`.
+/// shortcut: name matching, so a portal share (no title) never matches; upgrade
+/// by mapping the shared window to its process where the platform allows.
+fn shows(what: &str, game: &str) -> bool {
+    let norm = |s: &str| -> String {
+        s.chars()
+            .filter(|c| c.is_alphanumeric())
+            .flat_map(char::to_lowercase)
+            .collect()
+    };
+    let game = norm(game);
+    !game.is_empty() && norm(what).contains(&game)
+}
+
+/// [`chad_core::activity::shown`] laid out with the icon in its kind's theme color: `small` and
+/// weak for lists, body text for the card.
+pub fn label(
+    ui: &egui::Ui,
+    line: &str,
+    music: Option<&Music>,
+    short: bool,
+    small: bool,
+) -> egui::text::LayoutJob {
+    let artist = music.and_then(|m| m.artist.as_deref());
+    let (kind, rest) = chad_core::activity::shown(line, artist, short);
+    let c = crate::theme::colors(ui.ctx());
+    let (icon, color) = match kind {
+        Kind::Game => (icons::GAME_CONTROLLER, c.accent),
+        Kind::Music => (icons::MUSIC_NOTES, c.online),
+        Kind::Video => (icons::PLAY, c.danger),
+        Kind::Screen => (icons::SCREENCAST, c.whisper),
+    };
+    let text = |t: String| {
+        let t = egui::RichText::new(t);
+        if small { t.small().weak() } else { t }
+    };
+    let mut job = egui::text::LayoutJob::default();
+    let (style, font, align) = (
+        ui.style(),
+        egui::FontSelection::Default,
+        egui::Align::Center,
+    );
+    text(format!("{icon} "))
+        .color(color)
+        .append_to(&mut job, style, font, align);
+    text(rest.to_owned()).append_to(&mut job, style, egui::FontSelection::Default, align);
+    job
+}
+
 /// An activity line in full, as on a profile card: a link when its track has
 /// one, and the track's progress under it.
 pub fn show(ui: &mut egui::Ui, line: &str, music: Option<&Music>) {
-    let text = format!("{} {line}", icon(line));
+    let text = label(ui, line, music, false, false);
     match music.and_then(|m| m.url.as_ref()) {
         Some(u) => {
             ui.hyperlink_to(text, u.as_str()).on_hover_text(u.as_str());
@@ -127,17 +187,6 @@ pub fn show(ui: &mut egui::Ui, line: &str, music: Option<&Music>) {
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_secs(1));
         }
-    }
-}
-
-/// The icon next to an activity line.
-pub fn icon(line: &str) -> &'static str {
-    if line.starts_with("Listening to") {
-        icons::MUSIC_NOTES
-    } else if line.starts_with("Watching") {
-        icons::PLAY
-    } else {
-        icons::GAME_CONTROLLER
     }
 }
 
@@ -205,8 +254,9 @@ mod tests {
             video: false,
             music: Music::parse("1 2").unwrap(),
         };
-        let l =
-            |rich: Option<&str>, game, music, on| line(rich.map(str::to_owned), game, music, on);
+        let l = |rich: Option<&str>, game, music, on| {
+            line(rich.map(str::to_owned), game, music, on, None)
+        };
         let rich = "Playing Celeste: Chapter 3";
         assert_eq!(
             l(Some(rich), Some("X"), Some(&y), true),
@@ -227,7 +277,17 @@ mod tests {
         };
         assert_eq!(l(None, None, Some(&w), false).0, "Watching Y by Z");
         assert_eq!(l(None, None, None, true), (String::new(), None));
-        assert_eq!(icon("Listening to Y"), icons::MUSIC_NOTES);
-        assert_eq!(icon("Watching Y"), icons::PLAY);
+    }
+
+    #[test]
+    fn sharing_beats_everything_and_names_the_game_it_shows() {
+        let share = |game, what| line(Some("Playing X".into()), game, None, true, Some(what)).0;
+        assert_eq!(
+            share(Some("Destiny 2"), "destiny2.exe"),
+            "Streaming Destiny 2"
+        );
+        assert_eq!(share(Some("Destiny 2"), "Firefox"), "Sharing their screen");
+        assert_eq!(share(None, ""), "Sharing their screen");
+        assert_eq!(share(Some("!!"), ""), "Sharing their screen");
     }
 }

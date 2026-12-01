@@ -15,6 +15,8 @@ import androidx.compose.ui.unit.Dp
 import io.livekit.android.room.participant.ConnectionQuality
 import party.gentoo.irchad.core.Device
 import party.gentoo.irchad.core.Music
+import party.gentoo.irchad.core.ActivityKind
+import party.gentoo.irchad.core.ShownActivity
 import party.gentoo.irchad.core.Reaction
 import android.content.pm.PackageManager
 import android.os.Build
@@ -74,6 +76,10 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.ScreenShare
+import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Lock
@@ -485,7 +491,7 @@ private fun ChatScreen(
                                         else MaterialTheme.colorScheme.onSurface,
                                     )
                                 }
-                                p.activity?.let { ActivityLine(it, p.music) }
+                                p.shownActivity?.let { ActivityLine(it, p.music) }
                             }
                         }
                     }
@@ -2086,22 +2092,30 @@ private fun ScreenViewer(app: IrChad, call: CallState, pip: Boolean) {
     }
 }
 
-/** Someone's activity, a tap away from its song's link. */
+/** Someone's activity in a list (only a song's artist), a tap away from its song's link. */
 @Composable
-private fun ActivityLine(text: String, music: Music?) {
+private fun ActivityLine(a: ShownActivity, music: Music?) {
     val uri = androidx.compose.ui.platform.LocalUriHandler.current
-    val icon = when {
-        text.startsWith("Listening to") -> "🎵 "
-        text.startsWith("Watching") -> "📺 "
-        else -> "🎮 "
+    // Desktop's theme colors for each kind (D116).
+    val (icon, tint) = when (a.kind) {
+        ActivityKind.GAME -> Icons.Default.SportsEsports to Color(0xFF5865F2)
+        ActivityKind.MUSIC -> Icons.Default.MusicNote to Color(0xFF23A55A)
+        ActivityKind.VIDEO -> Icons.Default.PlayArrow to Color(0xFFDA373C)
+        ActivityKind.SCREEN -> Icons.Default.ScreenShare to Color(0xFFA082EB)
     }
     val url = music?.url
-    Text(
-        icon + text,
-        style = MaterialTheme.typography.bodySmall,
-        color = if (url != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
         modifier = if (url != null) Modifier.clickable { uri.openUri(url) } else Modifier,
-    )
+    ) {
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(14.dp))
+        Spacer(Modifier.width(4.dp))
+        Text(
+            a.short,
+            style = MaterialTheme.typography.bodySmall,
+            color = if (url != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
 }

@@ -129,6 +129,8 @@ pub struct App {
     #[cfg(all(target_os = "linux", feature = "wayland"))]
     overlay_layer: Option<platform::overlay_wayland::Layer>,
     share_dialog: Option<ShareDialog>,
+    /// What our screen share is of (`DialogOutcome::Shared`), for `chad/activity`.
+    share_what: String,
     /// Why turning the camera on failed, once it has.
     camera_error: Option<std::sync::mpsc::Receiver<String>>,
     /// Why watching a public share (D87) failed.
@@ -574,6 +576,7 @@ impl App {
             #[cfg(all(target_os = "linux", feature = "wayland"))]
             overlay_layer: None,
             share_dialog: None,
+            share_what: String::new(),
             camera_error: None,
             stream_status: None,
             stream_link: None,

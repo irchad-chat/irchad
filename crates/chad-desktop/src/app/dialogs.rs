@@ -68,7 +68,11 @@ impl App {
                         ctx,
                     ),
                 },
-                DialogOutcome::Shared { restore, link } => {
+                DialogOutcome::Shared {
+                    restore,
+                    link,
+                    what,
+                } => {
                     if restore.is_some() {
                         s.restore_token = restore;
                     }
@@ -76,6 +80,7 @@ impl App {
                         self.toast("Stream link copied. Anyone with it can watch.".into());
                     }
                     self.stream_link = link;
+                    self.share_what = what;
                     self.share_dialog = None;
                 }
             }

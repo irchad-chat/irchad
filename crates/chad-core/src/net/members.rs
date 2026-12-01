@@ -47,6 +47,7 @@ impl Net {
                         AVATAR_KEY,
                         ACTIVITY_KEY,
                         MUSIC_KEY,
+                        ARTIST_KEY,
                     ],
                 ));
             }

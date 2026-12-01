@@ -303,6 +303,43 @@ pub struct Profile {
     pub activity: Option<String>,
     /// The track behind a "Listening to"/"Watching" activity.
     pub music: Option<Music>,
+    /// `activity` as shown, with its verb as an icon (D116).
+    pub shown_activity: Option<ShownActivity>,
+}
+
+/// An activity line for display: show `kind`'s icon in its color, then the text.
+#[derive(uniffi::Record)]
+pub struct ShownActivity {
+    pub kind: ActivityKind,
+    /// The line without its verb, as on the profile card.
+    pub text: String,
+    /// For lists: only the artist of a song.
+    pub short: String,
+}
+
+#[derive(uniffi::Enum)]
+pub enum ActivityKind {
+    Game,
+    Music,
+    Video,
+    Screen,
+}
+
+impl ShownActivity {
+    pub(crate) fn new(line: &str, artist: Option<&str>) -> Self {
+        use chad_core::activity::{Kind, shown};
+        let (kind, text) = shown(line, artist, false);
+        Self {
+            kind: match kind {
+                Kind::Game => ActivityKind::Game,
+                Kind::Music => ActivityKind::Music,
+                Kind::Video => ActivityKind::Video,
+                Kind::Screen => ActivityKind::Screen,
+            },
+            text: text.to_owned(),
+            short: shown(line, artist, true).1.to_owned(),
+        }
+    }
 }
 
 /// `chad/music`, checked by chad-core.

@@ -215,7 +215,13 @@ impl Track {
             line,
             player,
             video,
-            music: chad_core::Music { start, length, url },
+            music: chad_core::Music {
+                start,
+                length,
+                url,
+                artist: Some(chad_core::one_line(&r.artists.join(", "), 60))
+                    .filter(|a| !a.is_empty()),
+            },
         })
     }
 

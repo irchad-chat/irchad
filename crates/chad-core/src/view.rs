@@ -92,6 +92,8 @@ pub struct Profile {
     pub activity: Option<String>,
     /// Their `chad/music`: progress and a link for that activity.
     pub music: Option<crate::Music>,
+    /// Their `chad/artist`, as received; it reaches the UI inside `music`.
+    pub artist: Option<String>,
 }
 
 /// One step in how a buffer's `msgs` changed, applied in order.
@@ -486,6 +488,7 @@ impl<N: Default, B: Default> View<N, B> {
                         avatar: avatar.clone(),
                         activity: activity.clone(),
                         music: music.clone(),
+                        artist: None,
                     };
                     self.nets[i].profiles.insert(key(nick), p);
                 }

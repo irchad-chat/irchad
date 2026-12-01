@@ -79,6 +79,9 @@ export type Member = {
   /** `chad/music`: the track behind that activity (unix second it began, its
       seconds or 0, an https link to it). */
   music: { start: number; length: number; url: string | null } | null;
+  /** `activity` as shown (D116): an icon for `kind`, then `text` (the card)
+      or `short` (lists: only a song's artist). */
+  shownActivity: { kind: 'game' | 'music' | 'video' | 'screen'; text: string; short: string } | null;
 };
 export type Nick = { nick: string; shown: string };
 /** `sticker` (D103): in its own picker tab, posted as a message of its own. */
@@ -205,6 +208,7 @@ struct Msg<'a> {
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct Member<'a> {
     nick: &'a str,
     shown: &'a str,
@@ -215,6 +219,35 @@ struct Member<'a> {
     avatar: Option<String>,
     activity: Option<&'a str>,
     music: Option<Music<'a>>,
+    /// `activity` as shown, with its verb as an icon (D116).
+    shown_activity: Option<Shown<'a>>,
+}
+
+#[derive(Serialize)]
+struct Shown<'a> {
+    /// "game", "music", "video" or "screen".
+    kind: &'static str,
+    /// Without the verb, as on the user card.
+    text: &'a str,
+    /// For lists: only the artist of a song.
+    short: &'a str,
+}
+
+impl<'a> Shown<'a> {
+    fn new(line: &'a str, artist: Option<&'a str>) -> Self {
+        use chad_core::activity::{Kind, shown};
+        let (kind, text) = shown(line, artist, false);
+        Self {
+            kind: match kind {
+                Kind::Game => "game",
+                Kind::Music => "music",
+                Kind::Video => "video",
+                Kind::Screen => "screen",
+            },
+            text,
+            short: shown(line, artist, true).1,
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -418,6 +451,10 @@ impl Client {
                         start: m.start,
                         length: m.length,
                         url: m.url.as_ref().map(url::Url::as_str),
+                    }),
+                    shown_activity: p.and_then(|p| {
+                        let artist = p.music.as_ref().and_then(|m| m.artist.as_deref());
+                        Some(Shown::new(p.activity.as_deref()?, artist))
                     }),
                 }
             })

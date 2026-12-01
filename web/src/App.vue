@@ -180,6 +180,18 @@ code {
 .dim {
   opacity: 0.6;
 }
+.activity-game {
+  color: var(--accent);
+}
+.activity-music {
+  color: var(--ok);
+}
+.activity-video {
+  color: var(--err);
+}
+.activity-screen {
+  color: #cba6f7;
+}
 .small {
   font-size: 0.85em;
 }

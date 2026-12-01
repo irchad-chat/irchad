@@ -3,7 +3,7 @@
 <script setup lang="ts">
 import { onUnmounted, ref, watch } from 'vue'
 import type { Member } from '../wasm/chad_web'
-import { nickColor } from '../lib/format'
+import { activityIcon, nickColor } from '../lib/format'
 import { useClient } from '../stores/client'
 import Avatar from './Avatar.vue'
 
@@ -12,8 +12,6 @@ const el = ref<HTMLElement>()
 
 const ROLES: Record<string, string> = { '~': 'Owner', '&': 'Admin', '@': 'Operator', '%': 'Half-op', '+': 'Voice' }
 const roles = (prefix: string) => [...prefix].flatMap((c) => ROLES[c] ?? [])
-const icon = (activity: string) =>
-  activity.startsWith('Listening to') ? 'ph-music-notes' : activity.startsWith('Watching') ? 'ph-play' : 'ph-game-controller'
 
 // Closes on a press outside it; a press on what opened it is that toggle's to handle.
 function outside(e: PointerEvent) {
@@ -77,10 +75,12 @@ function dm(nick: string) {
           <div v-if="c.m.shown !== c.m.nick" class="dim">{{ c.m.nick }}</div>
         </div>
       </div>
-      <div v-if="c.m.activity">
-        <i class="ph" :class="icon(c.m.activity)" />
-        <a v-if="c.m.music?.url" :href="c.m.music.url" target="_blank" rel="noopener noreferrer">{{ c.m.activity }}</a>
-        <template v-else>{{ c.m.activity }}</template>
+      <div v-if="c.m.shownActivity">
+        <i class="ph" :class="activityIcon[c.m.shownActivity.kind]" />
+        <a v-if="c.m.music?.url" :href="c.m.music.url" target="_blank" rel="noopener noreferrer">{{
+          c.m.shownActivity.text
+        }}</a>
+        <template v-else>{{ c.m.shownActivity.text }}</template>
       </div>
       <div v-if="c.m.music?.length" class="track dim small">
         {{ clock(at(c.m.music)) }}

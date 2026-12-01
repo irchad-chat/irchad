@@ -92,6 +92,9 @@ impl Net {
         if self.connected && !self.guest && self.caps.enabled("draft/metadata-2") {
             let v = self.music.as_ref().map(crate::Music::encode);
             self.set_metadata(MUSIC_KEY, v.as_deref().unwrap_or_default());
+            let artist = self.music.as_ref().and_then(|m| m.artist.as_deref());
+            let artist = one_line(artist.unwrap_or_default(), MAX_ARTIST);
+            self.set_metadata(ARTIST_KEY, &artist);
         }
     }
 
@@ -112,7 +115,11 @@ impl Net {
             return;
         };
         let (display_name, avatar) = (p.display_name.clone(), p.avatar.clone());
-        let (activity, music) = (p.activity.clone(), p.music.clone());
+        let activity = p.activity.clone();
+        let music = p.music.clone().map(|m| crate::Music {
+            artist: p.artist.clone(),
+            ..m
+        });
         let network = self.id();
         self.events.push(Event::Profile {
             network,
@@ -288,6 +295,8 @@ impl Net {
         let text = |max| value.map(|v| one_line(v, max)).filter(|v| !v.is_empty());
         if key == MUSIC_KEY {
             p.music = value.and_then(crate::Music::parse);
+        } else if key == ARTIST_KEY {
+            p.artist = text(MAX_ARTIST);
         } else if key == ACTIVITY_KEY {
             p.activity = text(MAX_ACTIVITY);
         } else if key == DISPLAY_NAME_KEY {

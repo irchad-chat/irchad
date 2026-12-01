@@ -4,7 +4,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { Member } from '../wasm/chad_web'
-import { nickColor } from '../lib/format'
+import { activityIcon, nickColor } from '../lib/format'
 import { useClient } from '../stores/client'
 import Avatar from './Avatar.vue'
 
@@ -21,8 +21,6 @@ const sections = computed(() =>
     .filter((s) => s.list.length),
 )
 
-const icon = (activity: string) =>
-  activity.startsWith('Listening to') ? 'ph-music-notes' : activity.startsWith('Watching') ? 'ph-play' : 'ph-game-controller'
 const isMe = (m: Member) => m.nick === client.state?.nick
 
 function block(m: Member) {
@@ -52,7 +50,9 @@ function block(m: Member) {
             <i v-if="m.oper" class="ph ph-crown dim" title="IRC operator" />
             <i v-if="!m.account" class="ph ph-ghost dim" title="Guest" />
           </span>
-          <span v-if="m.activity" class="ellipsis dim small"><i class="ph" :class="icon(m.activity)" /> {{ m.activity }}</span>
+          <span v-if="m.shownActivity" class="ellipsis dim small"
+            ><i class="ph" :class="activityIcon[m.shownActivity.kind]" /> {{ m.shownActivity.short }}</span
+          >
         </span>
       </button>
     </template>

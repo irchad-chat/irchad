@@ -245,7 +245,7 @@ export const useClient = defineStore('client', () => {
     const r = anchor.getBoundingClientRect()
     const pos = { top: `${Math.max(8, Math.min(r.top, innerHeight - 300))}px` }
     card.value = {
-      m: member ?? { nick: m.nick, shown: m.shown, account: m.account, avatar: m.avatar, prefix: '', away: false, oper: false, activity: null, music: null },
+      m: member ?? { nick: m.nick, shown: m.shown, account: m.account, avatar: m.avatar, prefix: '', away: false, oper: false, activity: null, music: null, shownActivity: null },
       present: !!member,
       anchor,
       pos: side === 'left' ? { ...pos, right: `${innerWidth - r.left + 8}px` } : { ...pos, left: `${r.right + 8}px` },

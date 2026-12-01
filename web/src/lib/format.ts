@@ -30,3 +30,11 @@ export const sameDay = (a: number, b: number) => new Date(a).toDateString() === 
 
 // What the @ list inserts for a nick (chad-core's `complete::insert`).
 export const insertNick = (nick: string, atStart: boolean) => (atStart ? `${nick}: ` : `${nick} `)
+
+/** Icon classes for an activity's kind (D116); colored by `.activity-<kind>`. */
+export const activityIcon = {
+  game: 'ph-game-controller activity-game',
+  music: 'ph-music-notes activity-music',
+  video: 'ph-play activity-video',
+  screen: 'ph-screencast activity-screen',
+} as const

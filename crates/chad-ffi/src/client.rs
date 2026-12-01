@@ -909,6 +909,10 @@ impl Client {
                 length: m.length,
                 url: m.url.as_ref().map(ToString::to_string),
             }),
+            shown_activity: p.and_then(|p| {
+                let artist = p.music.as_ref().and_then(|m| m.artist.as_deref());
+                Some(ShownActivity::new(p.activity.as_deref()?, artist))
+            }),
         }
     }
 

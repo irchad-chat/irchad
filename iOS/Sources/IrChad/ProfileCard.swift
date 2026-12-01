@@ -34,7 +34,7 @@ struct ProfileCard: View {
                         if shown != nick {
                             Text(nick).foregroundStyle(.secondary)
                         }
-                        if let a = p.activity {
+                        if let a = p.shownActivity {
                             activity(a, music: p.music)
                         }
                     }
@@ -85,11 +85,11 @@ struct ProfileCard: View {
     }
 
     /// The activity, a link when its track has one.
-    @ViewBuilder private func activity(_ text: String, music: Music?) -> some View {
+    @ViewBuilder private func activity(_ a: ShownActivity, music: Music?) -> some View {
         if let u = music?.url.flatMap(URL.init(string:)) {
-            SwiftUI.Link(destination: u) { ActivityLine(text: text, music: music) }
+            SwiftUI.Link(destination: u) { ActivityLine(activity: a, music: music) }
         } else {
-            ActivityLine(text: text, music: music)
+            ActivityLine(activity: a, music: music)
         }
     }
 }

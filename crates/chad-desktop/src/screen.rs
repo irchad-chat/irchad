@@ -576,6 +576,9 @@ pub enum DialogOutcome {
     Shared {
         restore: Option<String>,
         link: Option<url::Url>,
+        /// The shared window's title and the audio app's name, when known:
+        /// what the share is of, to match against the game we're playing.
+        what: String,
     },
 }
 
@@ -631,6 +634,27 @@ impl ShareDialog {
         }
     }
 
+    fn what(&self) -> String {
+        let window = match self.pick {
+            Some(Pick::Source(id)) if id.window => self
+                .targets
+                .iter()
+                .flat_map(|t| &t.sources)
+                .find(|s| s.id == id)
+                .map(|s| s.title.as_str()),
+            _ => None,
+        };
+        let app = self
+            .app
+            .as_ref()
+            .and_then(|id| self.apps.iter().find(|a| &a.id == id));
+        [window, app.map(|a| a.name.as_str())]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
     fn start(
         &mut self,
         voice: &Voice,
@@ -675,6 +699,7 @@ impl ShareDialog {
                     return DialogOutcome::Shared {
                         restore,
                         link: self.link.take(),
+                        what: self.what(),
                     };
                 }
                 Err(e) => self.error = Some(e),

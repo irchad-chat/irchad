@@ -789,6 +789,7 @@ impl App {
                 seen.game.as_deref(),
                 seen.music.as_ref(),
                 self.settings.music_player_name,
+                self.voice.sharing().then_some(self.share_what.as_str()),
             )
         });
         let (text, music) = shared.map_or((None, None), |(t, m)| (Some(t), m));
