@@ -140,6 +140,8 @@ pub enum Action {
     Talk,
     /// Talk to the whisper list only.
     Whisper,
+    /// Send a censor bleep instead of the mic.
+    Bleep,
     /// Show or hide the game overlay, on press.
     Overlay,
 }
@@ -151,6 +153,7 @@ impl Action {
         match self {
             Self::Talk => "push-to-talk",
             Self::Whisper => "whisper",
+            Self::Bleep => "bleep",
             Self::Overlay => "toggle-overlay",
         }
     }
@@ -159,6 +162,7 @@ impl Action {
         match self {
             Self::Talk => "Push to talk",
             Self::Whisper => "Whisper",
+            Self::Bleep => "Bleep",
             Self::Overlay => "Show or hide the overlay",
         }
     }
@@ -193,6 +197,7 @@ impl Sink {
         match action {
             Action::Talk => self.voice.set_ptt(down),
             Action::Whisper => self.voice.set_whisper(down),
+            Action::Bleep => self.voice.set_bleep(down),
             Action::Overlay if !down => self.held.store(false, Relaxed),
             Action::Overlay => {
                 if !self.held.swap(true, Relaxed) {

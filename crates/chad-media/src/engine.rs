@@ -27,7 +27,7 @@ use livekit::webrtc::{
 use rtrb::{Consumer, Producer, RingBuffer};
 
 use crate::screen::{ScreenFrame, Share};
-use crate::{AudioSettings, CallState, FRAME, InputMode, RATE};
+use crate::{AudioSettings, CallState, FRAME, InputMode, RATE, VoiceEffect};
 
 /// Most audio a remote source may queue before we skip ahead (latency cap).
 const MAX_QUEUE: usize = RATE as usize / 10;
@@ -230,6 +230,8 @@ pub struct Shared {
     level: AtomicU32,
     transmitting: AtomicBool,
     ptt: AtomicBool,
+    /// The bleep key is down: a censor tone replaces the mic.
+    bleep: AtomicBool,
     /// The whisper key is down.
     whisper_key: AtomicBool,
     /// The mic goes to the whisper track right now.
@@ -292,6 +294,7 @@ impl Shared {
             level: AtomicU32::new(SILENT_DB.to_bits()),
             transmitting: AtomicBool::new(false),
             ptt: AtomicBool::new(false),
+            bleep: AtomicBool::new(false),
             whisper_key: AtomicBool::new(false),
             whispering: AtomicBool::new(false),
             whisper_ready: AtomicBool::new(false),
@@ -394,6 +397,10 @@ impl Shared {
 
     pub fn set_ptt(&self, down: bool) {
         self.ptt.store(down, Relaxed);
+    }
+
+    pub fn set_bleep(&self, down: bool) {
+        self.bleep.store(down, Relaxed);
     }
 
     pub fn whispering(&self) -> bool {
@@ -668,6 +675,8 @@ fn dsp(shared: &Shared, mut near: Consumer<i16>, mut far: Consumer<i16>, stop: &
     let new_apm = |(aec, agc, ns)| AudioProcessingModule::new(aec, agc, true, ns);
     let mut apm = new_apm(config);
     let mut denoiser = nnnoiseless::DenoiseState::new();
+    let mut changer = crate::effect::Changer::new(VoiceEffect::None);
+    let mut bleep_phase = 0f32;
     let (mut frame, mut reference) = ([0i16; FRAME], [0i16; FRAME]);
     let (mut fin, mut fout) = ([0f32; FRAME], [0f32; FRAME]);
     let mut open_until: Option<Instant> = None;
@@ -715,9 +724,21 @@ fn dsp(shared: &Shared, mut near: Consumer<i16>, mut far: Consumer<i16>, stop: &
         }
 
         let db = dbfs(&frame);
+        // After the level: the gate and meter follow the real voice, not an
+        // effect's distortion boost or reverb tail.
+        if changer.effect != settings.voice_effect {
+            changer = crate::effect::Changer::new(settings.voice_effect);
+        }
+        if changer.effect != VoiceEffect::None {
+            changer.process(&mut frame);
+        }
+        let bleeping = shared.bleep.load(Relaxed);
+        if bleeping {
+            bleep(&mut frame, &mut bleep_phase);
+        }
         let now = Instant::now();
         let ptt = shared.ptt.load(Relaxed);
-        let open = match settings.mode {
+        let open = (match settings.mode {
             InputMode::VoiceActivity => {
                 if db > settings.vad_threshold_db {
                     open_until = Some(now + VAD_HANG);
@@ -730,7 +751,8 @@ fn dsp(shared: &Shared, mut near: Consumer<i16>, mut far: Consumer<i16>, stop: &
                 }
                 ptt || open_until.is_some_and(|t| now < t)
             }
-        } && !shared.muted();
+        } || bleeping)
+            && !shared.muted();
         let release = Duration::from_millis(settings.ptt_release_ms.into());
         let whispering = gate_whisper(shared, &mut whisper_until, now, release);
         // A whisper takes the mic from everyone else.
@@ -840,6 +862,14 @@ fn send(source: &NativeAudioSource, frame: &[i16], what: &str) {
 
 /// The clip's next frame into `out`, zero-padded at its end. False, and the
 /// clip dropped, when nothing plays or it can't be heard (`live`: in a call).
+/// The TV censor bleep: 1 kHz at -12 dBFS, its phase carried across frames.
+fn bleep(frame: &mut [i16; FRAME], phase: &mut f32) {
+    for s in frame.iter_mut() {
+        *s = ((std::f32::consts::TAU * *phase).sin() * 8192.0) as i16;
+        *phase = (*phase + 1000.0 / RATE as f32) % 1.0;
+    }
+}
+
 fn next_clip(shared: &Shared, live: bool, out: &mut [i16; FRAME]) -> bool {
     let mut clip = lock(&shared.clip);
     let Some((samples, pos)) = clip.as_mut().filter(|_| live && !shared.muted()) else {

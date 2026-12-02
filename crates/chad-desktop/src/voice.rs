@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use chad_core::view::key;
 use chad_core::{MediaEvent, Member, Sound, VoiceState};
-use chad_media::{AudioSettings, InputMode, Quality, Voice};
+use chad_media::{AudioSettings, InputMode, Quality, Voice, VoiceEffect};
 use egui::{Color32, RichText, Sense, vec2};
 use tokio::sync::mpsc;
 
@@ -274,6 +274,31 @@ pub fn panel(
         if let Some(Some(file)) = board.inner {
             action = Some(PanelAction::Sound(file));
         }
+        let effect = audio.voice_effect;
+        ui.menu_button(
+            RichText::new(icons::GHOST)
+                .size(16.0)
+                .color(if effect == VoiceEffect::None {
+                    ui.visuals().text_color()
+                } else {
+                    ui.visuals().selection.stroke.color
+                }),
+            |ui| {
+                for e in VoiceEffect::ALL {
+                    if ui
+                        .selectable_value(&mut audio.voice_effect, e, e.label())
+                        .clicked()
+                    {
+                        voice.set_settings(audio.clone());
+                    }
+                }
+            },
+        )
+        .response
+        .tip(&match effect {
+            VoiceEffect::None => "Voice changer".to_owned(),
+            e => format!("Voice changer: {}", e.label()),
+        });
         let leave = egui::Button::new(
             RichText::new(icons::PHONE_DISCONNECT)
                 .size(16.0)
@@ -542,7 +567,7 @@ pub fn settings(
     ptt: Option<&Ptt>,
     binding: &mut Option<Action>,
 ) -> bool {
-    let before = (s.audio.clone(), s.ptt, s.whisper);
+    let before = (s.audio.clone(), s.ptt, s.whisper, s.bleep);
     let devices = voice.devices();
     s.audio.rematch(&devices);
     egui::Grid::new("audio")
@@ -664,6 +689,17 @@ pub fn settings(
             });
             ui.end_row();
 
+            ui.label("Bleep key");
+            ui.vertical(|ui| {
+                bind_button(ui, Action::Bleep, &mut s.bleep, binding, true);
+                ui.label(
+                    RichText::new("Hold it to send a TV-style bleep instead of your voice.")
+                        .small()
+                        .weak(),
+                );
+            });
+            ui.end_row();
+
             if s.audio.mode == InputMode::PushToTalk || s.whisper.is_some() {
                 ui.label("");
                 let what = if s.whisper.is_some() {
@@ -724,7 +760,7 @@ pub fn settings(
         });
     // The meter moves.
     ui.ctx().request_repaint_after(Duration::from_millis(50));
-    (s.audio.clone(), s.ptt, s.whisper) != before
+    (s.audio.clone(), s.ptt, s.whisper, s.bleep) != before
 }
 
 /// A key bind's button: click, then press the key. `clear` offers to unbind.

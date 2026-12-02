@@ -6,6 +6,7 @@
 //! The mic is only open while in a call or testing the input.
 
 mod camera;
+mod effect;
 mod engine;
 mod monitor;
 mod platform;
@@ -17,6 +18,7 @@ use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
 
+pub use effect::VoiceEffect;
 pub use monitor::StreamStats;
 pub use room::{Call, wait_closed};
 pub use screen::{
@@ -53,6 +55,8 @@ pub struct AudioSettings {
     pub auto_gain: bool,
     /// Mic volume, 0.0..=2.0, after processing: what others hear.
     pub input_gain: f32,
+    /// Voice changer preset, after the gain.
+    pub voice_effect: VoiceEffect,
     pub bitrate_kbps: u32,
     /// Everyone's soundboard clips (ours too), 0.0..=2.0, apart from voices.
     pub soundboard_volume: f32,
@@ -108,6 +112,7 @@ impl Default for AudioSettings {
             rnnoise: false,
             auto_gain: false,
             input_gain: 1.0,
+            voice_effect: VoiceEffect::None,
             bitrate_kbps: 64,
             soundboard_volume: 1.0,
             camera: None,
@@ -240,6 +245,12 @@ impl Voice {
 
     pub fn set_ptt(&self, down: bool) {
         self.shared.set_ptt(down);
+    }
+
+    /// Holds the bleep key: a censor tone replaces the mic and sends even
+    /// when voice activity wouldn't.
+    pub fn set_bleep(&self, down: bool) {
+        self.shared.set_bleep(down);
     }
 
     /// Holds the whisper key: only [`Voice::set_whisper_targets`] hear us (D71).

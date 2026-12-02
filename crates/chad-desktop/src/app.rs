@@ -650,6 +650,7 @@ impl App {
                     .whisper
                     .map(|b| (KeyAction::Whisper, b.into())),
             )
+            .chain(self.settings.bleep.map(|b| (KeyAction::Bleep, b.into())))
             .chain(
                 overlay
                     .enabled

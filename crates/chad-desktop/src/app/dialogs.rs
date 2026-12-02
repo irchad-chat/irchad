@@ -1008,6 +1008,7 @@ impl App {
             self.settings.audio.mode,
             self.settings.ptt,
             self.settings.whisper,
+            self.settings.bleep,
         );
         if voice::settings(
             ui,
@@ -1021,6 +1022,7 @@ impl App {
                 self.settings.audio.mode,
                 self.settings.ptt,
                 self.settings.whisper,
+                self.settings.bleep,
             ) != ptt
             {
                 self.restart_ptt(ctx);

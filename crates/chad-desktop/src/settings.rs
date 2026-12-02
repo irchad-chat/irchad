@@ -23,6 +23,8 @@ pub struct Settings {
     pub ptt: PttBind,
     /// Hold to talk to `whisper_to` only (D71); works in either input mode.
     pub whisper: Option<PttBind>,
+    /// Hold to send a censor bleep instead of the mic.
+    pub bleep: Option<PttBind>,
     /// Accounts the whisper key talks to, when they're in the call.
     pub whisper_to: Vec<String>,
     /// Voice volume per account, 0.0..=2.0.
@@ -91,6 +93,7 @@ impl Default for Settings {
             audio: AudioSettings::default(),
             ptt: PttBind::default(),
             whisper: None,
+            bleep: None,
             whisper_to: Vec::new(),
             volumes: HashMap::new(),
             screen_volumes: HashMap::new(),
