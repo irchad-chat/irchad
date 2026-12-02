@@ -13,6 +13,9 @@ Debian 13, no containers (D24). Live at `irchad.chat` (64.177.55.62); the old `c
 
 Secrets (oper password, chadd's oper password, ergo API token, LiveKit secret) were generated on the server and live in `/root/irchad-secrets`. They are never in the repo.
 The firewall is `/etc/nftables.conf`: 22, 80, 443, 6697 tcp, 443 udp, 7881 tcp, 50000-50100 udp.
+Vultr's image ships ufw enabled with only 22 open. Turn it off (`ufw disable && systemctl disable ufw`): otherwise it comes back at boot and blocks everything but SSH.
+Kernel tuning for LiveKit is in `/etc/sysctl.d/` (copied from `90-livekit.conf` and `91-livekit-qdisc.conf`): bigger UDP buffers, and `fq_codel` instead of Vultr's `fq`, because `fq`'s 100-packet per-flow cap dropped screen-share keyframe bursts.
+Check it with `tc qdisc show dev enp1s0` (should say `fq_codel`) and `nstat -az UdpSndbufErrors` (should stay flat while someone streams).
 
 ## Updating
 
