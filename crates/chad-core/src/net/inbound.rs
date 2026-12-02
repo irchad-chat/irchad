@@ -243,6 +243,7 @@ impl Net {
 
     pub(super) fn synced(&mut self) {
         self.synced = true;
+        self.unset_unconfirmed();
         let channels: Vec<(String, String)> = self
             .buffers
             .iter()
@@ -330,6 +331,12 @@ impl Net {
         // Typing, reactions, CTCP and verification included: blocked is silent.
         if chat && self.blocked(&m) {
             return;
+        }
+        // Watched keys go to scripts as well, whatever IrChad itself makes of them.
+        if matches!(m.command.as_str(), "761" | "766")
+            && m.param(2).is_some_and(|k| self.watched.contains(k))
+        {
+            self.watched_metadata(&m);
         }
         match m.command.as_str() {
             "PRIVMSG" if !me && m.param(1) == Some("\x01VERSION\x01") => {

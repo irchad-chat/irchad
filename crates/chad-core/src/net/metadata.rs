@@ -308,4 +308,96 @@ impl Net {
         }
         self.emit_profile(nick);
     }
+
+    pub(super) fn watch_metadata(&mut self, keys: Vec<String>) {
+        let new: Vec<String> = keys
+            .into_iter()
+            .filter(|k| {
+                valid_key(k) && self.watched.len() < MAX_WATCHED && self.watched.insert(k.clone())
+            })
+            .collect();
+        if new.is_empty() || !self.connected || !self.caps.enabled("draft/metadata-2") {
+            return;
+        }
+        // Connected: subscribe now (later logins include them), and ask for
+        // what our channels' members already have.
+        let mut sub = Message::new("METADATA", ["*", "SUB"]);
+        sub.params.extend(new);
+        self.out.push(sub);
+        let channels: Vec<String> = (self.joined.iter())
+            .filter_map(|k| self.buffers.get(k).map(|b| b.name.clone()))
+            .collect();
+        for c in channels {
+            self.out
+                .push(Message::new("METADATA", [c.as_str(), "SYNC"]));
+        }
+    }
+
+    /// `761 <me> <target> <key> <visibility> :<value>`, `766` unset, for a watched key.
+    pub(super) fn watched_metadata(&mut self, m: &Message) {
+        let (Some(target), Some(key)) = (m.param(1), m.param(2)) else {
+            return;
+        };
+        if !valid_name(target) {
+            return;
+        }
+        let value = (m.command == "761")
+            .then(|| m.param(4))
+            .flatten()
+            .map(|v| truncate(v, MAX_METADATA).to_owned());
+        let id = (self.fold(target), key.to_owned());
+        self.watched_unconfirmed.remove(&id);
+        if value.is_none() {
+            self.watched_set.remove(&id);
+        } else if self.watched_set.len() < MAX_SET || self.watched_set.contains_key(&id) {
+            self.watched_set.insert(id, target.to_owned());
+        }
+        self.events.push(Event::Metadata {
+            network: self.id(),
+            target: target.to_owned(),
+            key: key.to_owned(),
+            value,
+        });
+    }
+}
+
+impl Net {
+    /// The reconnect burst is over: watched values it didn't repeat are gone.
+    pub(super) fn unset_unconfirmed(&mut self) {
+        let network = self.id();
+        for ((_, key), target) in std::mem::take(&mut self.watched_unconfirmed) {
+            self.events.push(Event::Metadata {
+                network: network.clone(),
+                target,
+                key,
+                value: None,
+            });
+        }
+    }
+}
+
+/// Keys IrChad itself sets; scripts can't (`SetMetadata`).
+pub(super) const OWN_KEYS: &[&str] = &[
+    VOICE_KEY,
+    DISPLAY_NAME_KEY,
+    AVATAR_KEY,
+    ACTIVITY_KEY,
+    MUSIC_KEY,
+    ARTIST_KEY,
+    DEVICES_KEY,
+    CHANNELS_KEY,
+    REPORT_KEY,
+    RECEIPTS_KEY,
+];
+/// Longest metadata value we keep or send (ergo's default limit is lower).
+pub(super) const MAX_METADATA: usize = 1024;
+const MAX_WATCHED: usize = 64;
+/// Watched values we track as set, for `unset_unconfirmed`.
+const MAX_SET: usize = 100_000;
+
+/// A key ergo takes: `^[a-z0-9_./-]+$`.
+pub(crate) fn valid_key(k: &str) -> bool {
+    (1..=64).contains(&k.len())
+        && k.bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"_./-".contains(&b))
 }

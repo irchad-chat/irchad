@@ -20,6 +20,10 @@ enum Cmd {
     Stop,
     /// Capture an app's output for screen share (`object.serial`), or stop.
     App(Option<(String, AppSink)>),
+    /// Play a clip to us ([`Backend::play`]), or close the one that ended:
+    /// only if it's still the current one, so a late `Played` can't cut the next.
+    Play(Arc<[i16]>),
+    Played(u64),
 }
 
 pub struct PipeWire {
@@ -54,13 +58,14 @@ pub(super) fn init_pipewire() {
 impl PipeWire {
     pub fn spawn(shared: Arc<Shared>) -> Self {
         let (tx, rx) = pw::channel::channel();
+        let done = tx.clone();
         let devices = Arc::new(Mutex::new(Devices::default()));
         let apps = Arc::default();
         let (d, a) = (devices.clone(), Arc::clone(&apps));
         let spawned = std::thread::Builder::new()
             .name("irchad-pipewire".into())
             .spawn(move || {
-                if let Err(e) = run(&shared, rx, &d, &a) {
+                if let Err(e) = run(&shared, rx, done, &d, &a) {
                     tracing::error!("PipeWire: {e}");
                 }
             });
@@ -103,6 +108,10 @@ impl Backend for PipeWire {
     fn capture_app(&self, app: Option<(String, AppSink)>) {
         self.send(Cmd::App(app));
     }
+
+    fn play(&self, clip: Arc<[i16]>) {
+        self.send(Cmd::Play(clip));
+    }
 }
 
 type Streams = Vec<(pw::stream::StreamRc, pw::stream::StreamListener<Vec<i16>>)>;
@@ -110,6 +119,7 @@ type Streams = Vec<(pw::stream::StreamRc, pw::stream::StreamListener<Vec<i16>>)>
 fn run(
     shared: &Arc<Shared>,
     rx: pw::channel::Receiver<Cmd>,
+    done: pw::channel::Sender<Cmd>,
     devices: &Arc<Mutex<Devices>>,
     apps: &Arc<Mutex<HashMap<u32, AudioApp>>>,
 ) -> Result<(), pw::Error> {
@@ -207,9 +217,29 @@ fn run(
 
     let streams: Rc<RefCell<Streams>> = Rc::default();
     let app_stream = RefCell::new(None);
+    let effect = RefCell::new(None);
+    let playing = std::cell::Cell::new(0);
     let _rx = rx.attach(mainloop.loop_(), {
         let (core, shared) = (core, shared.clone());
         move |cmd| {
+            match cmd {
+                Cmd::Play(clip) => {
+                    *effect.borrow_mut() = None;
+                    playing.set(playing.get() + 1);
+                    match play(&core, clip, done.clone(), playing.get()) {
+                        Ok(s) => *effect.borrow_mut() = Some(s),
+                        Err(e) => tracing::error!("PipeWire sound: {e}"),
+                    }
+                    return;
+                }
+                Cmd::Played(id) => {
+                    if id == playing.get() {
+                        *effect.borrow_mut() = None;
+                    }
+                    return;
+                }
+                _ => {}
+            }
             if let Cmd::App(app) = cmd {
                 *app_stream.borrow_mut() = None;
                 if let Some((target, sink)) = app {
@@ -320,6 +350,63 @@ fn stream(
 }
 
 type AppStream = (pw::stream::StreamRc, pw::stream::StreamListener<Vec<i16>>);
+
+/// A playback-only `Notification` stream for one clip, which asks the loop to
+/// close it once it has ended.
+fn play(
+    core: &pw::core::CoreRc,
+    clip: Arc<[i16]>,
+    done: pw::channel::Sender<Cmd>,
+    id: u64,
+) -> Result<AppStream, pw::Error> {
+    let props = properties! {
+        *pw::keys::MEDIA_TYPE => "Audio",
+        *pw::keys::MEDIA_ROLE => "Notification",
+        *pw::keys::MEDIA_CATEGORY => "Playback",
+        *pw::keys::APP_NAME => "IrChad",
+        *pw::keys::NODE_NAME => "irchad-sound",
+        *pw::keys::NODE_DESCRIPTION => "IrChad sounds",
+    };
+    let stream = pw::stream::StreamRc::new(core.clone(), "irchad-sound", props)?;
+    let mut pos = 0;
+    let mut ended = false;
+    let listener = stream
+        .add_local_listener_with_user_data(Vec::<i16>::new())
+        .process(move |stream, scratch| {
+            let Some(mut buffer) = stream.dequeue_buffer() else {
+                return;
+            };
+            let requested = buffer.requested() as usize;
+            let data = &mut buffer.datas_mut()[0];
+            let Some(bytes) = data.data() else { return };
+            let mut n = bytes.len() / 2;
+            if requested > 0 {
+                n = n.min(requested);
+            }
+            scratch.resize(n, 0);
+            if super::feed(&clip, &mut pos, scratch) && !ended {
+                ended = true;
+                let _ = done.send(Cmd::Played(id));
+            }
+            for (b, s) in bytes.as_chunks_mut::<2>().0.iter_mut().zip(scratch.iter()) {
+                *b = s.to_le_bytes();
+            }
+            let chunk = data.chunk_mut();
+            *chunk.offset_mut() = 0;
+            *chunk.stride_mut() = 2;
+            *chunk.size_mut() = (n * 2) as u32;
+        })
+        .register()?;
+    let bytes = s16_format(1)?;
+    let mut params = [spa::pod::Pod::from_bytes(&bytes).ok_or(pw::Error::CreationFailed)?];
+    stream.connect(
+        spa::utils::Direction::Output,
+        None,
+        pw::stream::StreamFlags::AUTOCONNECT | pw::stream::StreamFlags::MAP_BUFFERS,
+        &mut params,
+    )?;
+    Ok((stream, listener))
+}
 
 /// Records one app's output: our input linked straight to its stream node.
 /// It must never fall back to the default source, or the mic would go out

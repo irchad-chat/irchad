@@ -143,6 +143,15 @@ impl Net {
                 });
             }
             NetCommand::SetReceipts { on } => self.set_receipts(on),
+            NetCommand::WatchMetadata { keys } => self.watch_metadata(keys),
+            NetCommand::SetMetadata { key, value } => {
+                use super::metadata::{MAX_METADATA, OWN_KEYS, valid_key};
+                if !valid_key(&key) || OWN_KEYS.contains(&key.as_str()) {
+                    return self.error(format!("Scripts can't set {key}."));
+                }
+                let value = value.map(|v| truncate(&v, MAX_METADATA).to_owned());
+                self.set_metadata(&key, value.as_deref().unwrap_or_default());
+            }
             NetCommand::SetActivity { text, music } => {
                 let text = text.map(|t| one_line(&t, MAX_ACTIVITY));
                 let music = music.filter(|_| text.as_ref().is_some_and(|t| !t.is_empty()));

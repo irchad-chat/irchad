@@ -391,3 +391,116 @@ fn channel_rename_keeps_history_and_ends_the_call() {
     feed(&mut n, ":s RENAME #new alice :x");
     assert!(events(&mut n).is_empty());
 }
+
+#[test]
+fn watched_metadata() {
+    let mut n = net();
+    n.caps.handle(&line("CAP * LS :draft/metadata-2"));
+    n.caps.handle(&line("CAP * ACK :draft/metadata-2"));
+    n.attach("bob");
+    feed(&mut n, ":bob!u@h JOIN #dev bob :bob");
+    out(&mut n);
+    events(&mut n);
+    // Connected: subscribe and ask the channel for current values. Bad keys are dropped.
+    n.command(NetCommand::WatchMetadata {
+        keys: vec!["chad/activity".into(), "Bad Key".into()],
+    });
+    assert_eq!(
+        out(&mut n),
+        ["METADATA * SUB chad/activity", "METADATA #dev SYNC"]
+    );
+    n.command(NetCommand::WatchMetadata {
+        keys: vec!["chad/activity".into()],
+    });
+    assert!(out(&mut n).is_empty());
+
+    feed(
+        &mut n,
+        ":s 761 * alice chad/activity * :Playing ELDEN RING NIGHTREIGN",
+    );
+    feed(&mut n, ":s 766 * alice chad/activity :key not set");
+    feed(&mut n, ":s 761 * alice chad/other * :not watched");
+    let got: Vec<_> = events(&mut n)
+        .into_iter()
+        .filter_map(|e| match e {
+            Event::Metadata {
+                target, key, value, ..
+            } => Some((target, key, value)),
+            _ => None,
+        })
+        .collect();
+    let a = |v: Option<&str>| {
+        (
+            "alice".to_owned(),
+            "chad/activity".to_owned(),
+            v.map(str::to_owned),
+        )
+    };
+    assert_eq!(got, [a(Some("Playing ELDEN RING NIGHTREIGN")), a(None)]);
+
+    // Ours to set, except IrChad's own keys.
+    n.command(NetCommand::SetMetadata {
+        key: "chad/x/raid".into(),
+        value: Some("9pm".into()),
+    });
+    n.command(NetCommand::SetMetadata {
+        key: "chad/voice".into(),
+        value: Some("#dev".into()),
+    });
+    assert_eq!(out(&mut n), ["METADATA * SET chad/x/raid 9pm"]);
+}
+
+#[test]
+fn watched_metadata_across_reconnects_and_late_joins() {
+    let mut n = net();
+    n.caps.handle(&line("CAP * LS :draft/metadata-2"));
+    n.caps.handle(&line("CAP * ACK :draft/metadata-2"));
+    // Offline: remembered for the next login, nothing sent.
+    n.command(NetCommand::WatchMetadata {
+        keys: vec!["chad/activity".into(), "chad/x/raid".into()],
+    });
+    assert!(out(&mut n).is_empty());
+    let sync = |n: &mut Net, burst: &[&str]| {
+        n.attach("bob");
+        let o = out(n);
+        let label = label_of(o.iter().find(|l| l.ends_with("PING sync")).unwrap()).to_owned();
+        for l in burst {
+            feed(n, l);
+        }
+        feed(n, &format!("@label={label} :s PONG s sync"));
+        events(n)
+            .into_iter()
+            .filter_map(|e| match e {
+                Event::Metadata { target, value, .. } => Some((target, value)),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let join = ":bob!u@h JOIN #dev bob :bob";
+    sync(
+        &mut n,
+        &[
+            join,
+            ":s 761 * alice chad/activity * :Playing X",
+            ":s 761 * carol chad/activity * :Playing Y",
+        ],
+    );
+    // Carol stopped while we were away: her value isn't in the burst, so it's deleted.
+    n.detach();
+    let got = sync(&mut n, &[join, ":s 761 * Alice chad/activity * :Playing X"]);
+    assert_eq!(
+        got,
+        [
+            ("Alice".to_owned(), Some("Playing X".to_owned())),
+            ("carol".to_owned(), None)
+        ]
+    );
+    // Someone who joins later is asked for watched keys too, once each.
+    feed(&mut n, ":dave!u@h JOIN #dev dave :Dave");
+    let get = out(&mut n)
+        .into_iter()
+        .find(|l| l.starts_with("METADATA dave GET"))
+        .unwrap();
+    assert!(get.ends_with(" chad/x/raid"), "{get}");
+    assert_eq!(get.matches("chad/activity").count(), 1, "{get}");
+}

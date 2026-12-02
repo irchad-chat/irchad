@@ -11,7 +11,7 @@ name = "irchad"
 path = "src/main.rs"
 
 [dependencies]
-chad-core.workspace = true
+chad-core = { workspace = true, features = ["scripting"] }
 chad-media.workspace = true
 eframe = { workspace = true, features = ["persistence", "system_fonts"] }
 egui.workspace = true

@@ -38,7 +38,7 @@ impl Net {
                 && self.profiles.len() < MAX_MEMBERS
             {
                 self.profiles.insert(folded, Profile::default());
-                self.out.push(Message::new(
+                let mut get = Message::new(
                     "METADATA",
                     [
                         from,
@@ -49,7 +49,15 @@ impl Net {
                         MUSIC_KEY,
                         ARTIST_KEY,
                     ],
-                ));
+                );
+                // Scripts' keys too, minus any already asked for above.
+                let asked = &get.params[2..];
+                let more: Vec<String> = (self.watched.iter())
+                    .filter(|k| !asked.contains(k))
+                    .cloned()
+                    .collect();
+                get.params.extend(more);
+                self.out.push(get);
             }
         }
     }

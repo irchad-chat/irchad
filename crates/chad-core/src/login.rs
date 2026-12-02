@@ -219,9 +219,10 @@ impl Login {
                 REPORT_KEY,
                 RECEIPTS_KEY,
             ];
+            let watched = net.watched.iter().map(String::as_str);
             out.push(Message::new(
                 "METADATA",
-                ["*", "SUB"].into_iter().chain(keys),
+                ["*", "SUB"].into_iter().chain(keys).chain(watched),
             ));
         }
         if acct.guest {

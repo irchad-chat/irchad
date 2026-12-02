@@ -49,6 +49,8 @@ struct ComposerOut {
     gif_query: String,
     no_gifs: bool,
     pasted: Vec<Pasted>,
+    /// A `/command` line, for scripts or else the network.
+    slash: Option<String>,
 }
 
 #[derive(Default)]
@@ -181,6 +183,16 @@ impl App {
                     PickerTab::Emoji
                 },
                 gifs: gifs::Gifs::searching(c.gif_query),
+            });
+        }
+        if let Some(line) = c.slash
+            && !self.scripts.command(&network, &target, &line)
+        {
+            send(NetCommand::Send {
+                target: target.clone(),
+                text: format::markdown(&line),
+                reply_to: None,
+                mentions: Vec::new(),
             });
         }
         if c.no_gifs {
@@ -686,6 +698,11 @@ fn submit(
         if !text.trim().is_empty() {
             cx.send(NetCommand::Raw { line: text });
         }
+        b.ui.draft.clear();
+        return;
+    }
+    if text.starts_with('/') && b.ui.editing.is_none() {
+        out.slash = Some(text);
         b.ui.draft.clear();
         return;
     }

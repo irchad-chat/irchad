@@ -26,6 +26,8 @@ mod e2e;
 mod inbound;
 mod members;
 mod metadata;
+#[cfg(feature = "scripting")]
+pub(crate) use metadata::valid_key as valid_metadata_key;
 mod push;
 mod receipts;
 mod report;
@@ -218,6 +220,13 @@ pub struct Net {
     /// Always-on, per `PERSISTENCE STATUS`. ergo's default (D11).
     persistent: bool,
     joined: HashSet<String>,
+    /// Metadata keys `WatchMetadata` added to the ones we subscribe to.
+    pub(crate) watched: HashSet<String>,
+    /// Watched values that are set: (folded target, key) → target. After a
+    /// reconnect they wait in `watched_unconfirmed` for the burst; what it
+    /// doesn't repeat was deleted while we were away.
+    watched_set: HashMap<(String, String), String>,
+    watched_unconfirmed: HashMap<(String, String), String>,
     /// `Members` asked before our JOIN landed; WHO then would miss +i users and us.
     who_wanted: HashSet<String>,
     pub voice: Option<Voice>,
@@ -293,6 +302,9 @@ impl Net {
             report_to: None,
             persistent: true,
             joined: HashSet::new(),
+            watched: HashSet::new(),
+            watched_set: HashMap::new(),
+            watched_unconfirmed: HashMap::new(),
             who_wanted: HashSet::new(),
             voice: None,
             voice_request: None,
@@ -377,6 +389,7 @@ impl Net {
         self.connected = true;
         self.synced = false;
         self.joined.clear();
+        self.watched_unconfirmed = std::mem::take(&mut self.watched_set);
         self.who_wanted.clear();
         self.gap_from = self
             .buffers

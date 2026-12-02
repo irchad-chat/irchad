@@ -28,6 +28,7 @@ impl App {
         match ev {
             Event::Network(info) => self.network_changed(&info, &applied, icon_changed),
             Event::NetworkRemoved { network } => {
+                self.scripts.forget(&network);
                 if self.current.as_deref() == Some(&network) {
                     self.current = self.view.nets.first().map(|n| n.info.network.clone());
                 }
@@ -352,6 +353,14 @@ impl App {
                     p.gifs.page(&query, pos.as_deref(), result);
                 }
             }
+            Event::Metadata {
+                network,
+                target,
+                key,
+                value,
+            } => self
+                .scripts
+                .metadata(&network, &target, &key, value.as_deref()),
             // Held in the view, nothing more to do.
             // The view dropped their messages: lay the logs out again.
             Event::Blocks { network, .. } => {
@@ -394,6 +403,10 @@ impl App {
         if applied.new && self.away_sent {
             let message = Some(AWAY.to_owned());
             self.send(&origin, NetCommand::SetAway { message });
+        }
+        let keys = self.scripts.watched();
+        if applied.new && !keys.is_empty() {
+            self.send(&origin, NetCommand::WatchMetadata { keys });
         }
         if applied.new && self.activity_sent.0.is_some() {
             let text = self.activity_sent.0.clone();
@@ -463,6 +476,9 @@ impl App {
         let channel = (b.info.kind == BufferKind::Channel).then(|| b.info.target.clone());
         for &i in &applied.fresh {
             let m = &messages[i];
+            if chad_core::view::notifiable(m) {
+                self.scripts.message(network, target, m);
+            }
             if !viewing && should_notify(self.settings.notify, m) {
                 let who = chatlog::shown(&n.profiles, &m.nick);
                 let summary = match b.info.kind {

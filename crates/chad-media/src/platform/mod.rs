@@ -34,6 +34,20 @@ pub trait Backend: Send + Sync {
     /// Sends an [`AudioApp::id`]'s output to the sink as 48 kHz interleaved
     /// stereo, until called again; `None` stops.
     fn capture_app(&self, _app: Option<(String, AppSink)>) {}
+    /// Plays a 48 kHz mono clip to us alone on the default output, replacing
+    /// one that's playing. Never opens the mic, and works outside calls.
+    fn play(&self, _clip: Arc<[i16]>) {}
+}
+
+/// Copies the next of `clip` (from `pos`) into `out`, silence past its end.
+/// Returns whether it has ended.
+fn feed(clip: &[i16], pos: &mut usize, out: &mut [i16]) -> bool {
+    let rest = clip.get(*pos..).unwrap_or_default();
+    let n = rest.len().min(out.len());
+    out[..n].copy_from_slice(&rest[..n]);
+    out[n..].fill(0);
+    *pos += n;
+    *pos >= clip.len()
 }
 
 /// The portal on Wayland, our picker on X11 (plus the portal where it serves
@@ -83,5 +97,19 @@ pub async fn camera(
     {
         let _ = (id, sink, on_end);
         Err("Cameras aren't supported here.".into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn feed_pads_and_ends() {
+        let (clip, mut pos, mut out) = ([1, 2, 3], 0, [9; 2]);
+        assert!(!super::feed(&clip, &mut pos, &mut out));
+        assert_eq!(out, [1, 2]);
+        assert!(super::feed(&clip, &mut pos, &mut out));
+        assert_eq!(out, [3, 0]);
+        assert!(super::feed(&clip, &mut pos, &mut out));
+        assert_eq!(out, [0, 0]);
     }
 }

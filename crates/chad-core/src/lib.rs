@@ -23,6 +23,8 @@ pub mod music;
 mod net;
 pub mod oauth;
 mod platform;
+#[cfg(feature = "scripting")]
+pub mod script;
 pub mod scrub;
 pub mod secrets;
 pub mod server_settings;
@@ -371,6 +373,17 @@ pub enum NetCommand {
     SetReceipts {
         on: bool,
     },
+    /// Also subscribe to these metadata keys, now and on every reconnect, for
+    /// `Event::Metadata` (scripts, D117). Bad keys are skipped.
+    WatchMetadata {
+        keys: Vec<String>,
+    },
+    /// Set (`None`: delete) one of our own metadata keys. IrChad's own keys
+    /// (`chad/voice`, `avatar`, …) are refused: those have their commands.
+    SetMetadata {
+        key: String,
+        value: Option<String>,
+    },
     /// Discord's game list from chadd, if `NetworkInfo::games`: `Event::Games`.
     /// `etag` is the copy we already have, so an unchanged list isn't resent.
     Games {
@@ -610,6 +623,14 @@ pub enum Event {
         network: String,
         room: String,
         result: Result<(String, String), String>,
+    },
+    /// A `WatchMetadata` key on a user or channel, as the server sent it
+    /// (`None`: not set). Repeats on reconnect; compare with what you had.
+    Metadata {
+        network: String,
+        target: String,
+        key: String,
+        value: Option<String>,
     },
     /// Someone's display name, avatar or activity (metadata), as far as we know it.
     Profile {

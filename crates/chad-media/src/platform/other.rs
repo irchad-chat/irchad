@@ -18,6 +18,10 @@ enum Cmd {
     /// A stream died (device unplugged, say): reopen on the same settings,
     /// which falls back to the default if the device is gone.
     Restart,
+    /// Play a clip to us ([`Backend::play`]), or close the one that ended:
+    /// only if it's still the current one, so a late `Played` can't cut the next.
+    Play(Arc<[i16]>),
+    Played(u64),
 }
 
 pub struct Cpal {
@@ -42,13 +46,32 @@ impl Cpal {
             .name("irchad-audio".into())
             .spawn(move || {
                 let mut streams = Vec::new();
+                let (mut effect, mut playing) = (None, 0);
                 let (mut last, mut running) = ((None, None), false);
                 while let Ok(cmd) = rx.recv() {
-                    streams.clear();
+                    match cmd {
+                        Cmd::Play(clip) => {
+                            effect = None;
+                            playing += 1;
+                            match play(clip, restart.clone(), playing) {
+                                Ok(s) => effect = Some(s),
+                                Err(e) => tracing::error!("audio sound: {e}"),
+                            }
+                            continue;
+                        }
+                        Cmd::Played(id) => {
+                            if id == playing {
+                                effect = None;
+                            }
+                            continue;
+                        }
+                        _ => streams.clear(),
+                    }
                     match cmd {
                         Cmd::Start(i, o) => (last, running) = ((i, o), true),
                         Cmd::Stop => running = false,
                         Cmd::Restart => std::thread::sleep(Duration::from_millis(500)),
+                        Cmd::Play(_) | Cmd::Played(_) => {}
                     }
                     if !running {
                         continue;
@@ -85,6 +108,10 @@ impl Backend for Cpal {
 
     fn stop(&self) {
         let _ = lock(&self.tx).send(Cmd::Stop);
+    }
+
+    fn play(&self, clip: Arc<[i16]>) {
+        let _ = lock(&self.tx).send(Cmd::Play(clip));
     }
 
     /// Enumerating is slow on WASAPI, so at most every 2 s.
@@ -229,6 +256,57 @@ fn open(
     .map_err(|e| e.to_string())?;
     stream.play().map_err(|e| e.to_string())?;
     Ok(stream)
+}
+
+/// A clip on the default output, which sends `Played` once it has ended.
+fn play(clip: Arc<[i16]>, done: Sender<Cmd>, id: u64) -> Result<cpal::Stream, String> {
+    let device = cpal::default_host()
+        .default_output_device()
+        .ok_or("no speakers")?;
+    let default = device.default_output_config().map_err(|e| e.to_string())?;
+    let config = cpal::StreamConfig {
+        channels: default.channels(),
+        sample_rate: RATE,
+        buffer_size: cpal::BufferSize::Default,
+    };
+    let stream = match default.sample_format() {
+        cpal::SampleFormat::I16 => play_on::<i16>(&device, config, clip, done, id),
+        cpal::SampleFormat::I32 => play_on::<i32>(&device, config, clip, done, id),
+        cpal::SampleFormat::F32 => play_on::<f32>(&device, config, clip, done, id),
+        f => return Err(format!("unsupported sample format {f}")),
+    }
+    .map_err(|e| e.to_string())?;
+    stream.play().map_err(|e| e.to_string())?;
+    Ok(stream)
+}
+
+fn play_on<T>(
+    device: &cpal::Device,
+    config: cpal::StreamConfig,
+    clip: Arc<[i16]>,
+    done: Sender<Cmd>,
+    id: u64,
+) -> Result<cpal::Stream, cpal::Error>
+where
+    T: SizedSample + FromSample<i16> + Send + 'static,
+{
+    let channels = usize::from(config.channels.max(1));
+    let (mut pos, mut ended, mut scratch) = (0, false, Vec::new());
+    device.build_output_stream(
+        config,
+        move |data: &mut [T], _: &cpal::OutputCallbackInfo| {
+            scratch.resize(data.len() / channels, 0);
+            if super::feed(&clip, &mut pos, &mut scratch) && !ended {
+                ended = true;
+                let _ = done.send(Cmd::Played(id));
+            }
+            for (frame, &s) in data.chunks_mut(channels).zip(&scratch) {
+                frame.fill(T::from_sample(s));
+            }
+        },
+        |e| tracing::debug!("sound stream: {e}"),
+        None,
+    )
 }
 
 /// Mono in the engine: the first channel in, every channel out.

@@ -328,6 +328,11 @@ impl Voice {
         Ok(())
     }
 
+    /// Plays a [`load_sound`] clip to us alone, in or out of a call.
+    pub fn play_local(&self, clip: Arc<[i16]>) {
+        self.backend.play(clip);
+    }
+
     pub fn stop_sound(&self) {
         *engine::lock(&self.shared.clip) = None;
     }

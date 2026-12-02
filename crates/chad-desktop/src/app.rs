@@ -38,6 +38,7 @@ mod chat;
 mod dialogs;
 mod events;
 mod overlay;
+mod scripts;
 mod sidebar;
 mod tiles;
 mod verify;
@@ -56,6 +57,8 @@ type Decoded = (String, String, Result<std::sync::Arc<[i16]>, String>);
 
 pub struct App {
     core: Core,
+    /// User scripts (D117).
+    scripts: chad_core::script::Scripts,
     events: UnboundedReceiver<Event>,
     os: mpsc::Receiver<Os>,
     tray: Tray,
@@ -526,6 +529,7 @@ impl App {
         let rejoin = settings.last_call.clone();
         let mut app = Self {
             core,
+            scripts: scripts::new(data_dir, voice.clone()),
             events,
             os,
             tray,
@@ -1133,6 +1137,7 @@ impl eframe::App for App {
     /// notifications and "Show" still get through.
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.poll(ctx);
+        self.script_actions();
         if crate::theme::reloaded(ctx) {
             self.settings.apply(ctx);
         }
@@ -1302,6 +1307,7 @@ impl eframe::App for App {
             self.float(&ctx);
         }
 
+        self.script_panels(&ctx);
         self.dialogs(&ctx);
         // Picks made while drawing show next frame.
         self.tile(&ctx);
