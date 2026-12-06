@@ -268,6 +268,8 @@ pub struct Net {
     /// Failed REGISTERs on this connection, and when to try again.
     push_tries: u32,
     push_retry: Option<Instant>,
+    /// ergo throttled our own activity SETs: hold them until then, then send what's current.
+    activity_retry: Option<Instant>,
     /// Nothing from these is shown; kept in the store.
     blocks: Vec<Block>,
 }
@@ -326,6 +328,7 @@ impl Net {
             push_registered: false,
             push_tries: 0,
             push_retry: None,
+            activity_retry: None,
             blocks: store.blocks(),
             store,
         }
@@ -408,6 +411,7 @@ impl Net {
             self.out.push(Message::new("AWAY", [m.as_str()]));
         }
         // Empty also clears one a crash left behind (always-on keeps metadata).
+        self.activity_retry = None;
         if let Some(a) = self.activity.clone() {
             self.publish_activity(&a);
             self.publish_music();

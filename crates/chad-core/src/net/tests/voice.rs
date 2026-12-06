@@ -296,6 +296,50 @@ fn activity() {
 }
 
 #[test]
+fn activity_throttled() {
+    let mut n = net();
+    n.caps.handle(&line("CAP * LS :draft/metadata-2"));
+    n.caps.handle(&line("CAP * ACK :draft/metadata-2"));
+    n.attach("bob");
+    let set = |n: &mut Net, t: &str| {
+        n.command(NetCommand::SetActivity {
+            text: Some(t.to_owned()),
+            music: None,
+        });
+    };
+    set(&mut n, "Playing A");
+    out(&mut n);
+    events(&mut n);
+    // ergo's throttle: no toast, and nothing more until it lets us.
+    feed(
+        &mut n,
+        ":s FAIL METADATA RATE_LIMITED bob chad/activity 99999 :Please wait",
+    );
+    assert!(events(&mut n).is_empty());
+    let at = n.activity_retry_at().expect("retry");
+    assert!(at <= Instant::now() + Duration::from_secs(300));
+    set(&mut n, "Playing B");
+    set(&mut n, "Playing C");
+    assert!(out(&mut n).is_empty());
+    // Then only what's current goes up.
+    n.retry_activity();
+    assert_eq!(
+        out(&mut n),
+        [
+            "METADATA * SET chad/activity :Playing C",
+            "METADATA * SET chad/music",
+            "METADATA * SET chad/artist",
+        ]
+    );
+    // A script's own key still says so.
+    feed(
+        &mut n,
+        ":s FAIL METADATA RATE_LIMITED bob x/y 5 :Please wait",
+    );
+    assert!(n.activity_retry_at().is_none() && !events(&mut n).is_empty());
+}
+
+#[test]
 fn music() {
     let mut n = net();
     n.caps.handle(&line("CAP * LS :draft/metadata-2"));

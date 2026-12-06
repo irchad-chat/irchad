@@ -82,20 +82,52 @@ impl Net {
 
     /// Our `chad/activity`, when there's a connection that can carry it.
     pub(super) fn publish_activity(&mut self, text: &str) {
-        if self.connected && !self.guest && self.caps.enabled("draft/metadata-2") {
+        if self.connected
+            && !self.guest
+            && self.activity_retry.is_none()
+            && self.caps.enabled("draft/metadata-2")
+        {
             self.set_metadata(ACTIVITY_KEY, text);
         }
     }
 
     /// Our `chad/music` as it stands; none deletes it.
     pub(super) fn publish_music(&mut self) {
-        if self.connected && !self.guest && self.caps.enabled("draft/metadata-2") {
+        if self.connected
+            && !self.guest
+            && self.activity_retry.is_none()
+            && self.caps.enabled("draft/metadata-2")
+        {
             let v = self.music.as_ref().map(crate::Music::encode);
             self.set_metadata(MUSIC_KEY, v.as_deref().unwrap_or_default());
             let artist = self.music.as_ref().and_then(|m| m.artist.as_deref());
             let artist = one_line(artist.unwrap_or_default(), MAX_ARTIST);
             self.set_metadata(ARTIST_KEY, &artist);
         }
+    }
+
+    /// ergo's `FAIL METADATA RATE_LIMITED` for one of our own activity keys:
+    /// quietly try again once it says we can.
+    pub(super) fn activity_throttled(&mut self, retry_after: Option<&str>) {
+        // Hostile: whatever it says, wait 1s to 5min.
+        let secs = retry_after
+            .and_then(|s| s.parse::<u64>().ok())
+            .unwrap_or(30);
+        let at = Instant::now() + Duration::from_secs(secs.clamp(1, 300));
+        self.activity_retry.get_or_insert(at);
+    }
+
+    /// When to send our activity again after ergo throttled it.
+    pub fn activity_retry_at(&self) -> Option<Instant> {
+        self.activity_retry
+    }
+
+    /// Sends the activity as it stands now; none clears what we put up.
+    pub fn retry_activity(&mut self) {
+        self.activity_retry = None;
+        let a = self.activity.clone().unwrap_or_default();
+        self.publish_activity(&a);
+        self.publish_music();
     }
 
     /// `METADATA * SET key [value]`; an empty value deletes the key.

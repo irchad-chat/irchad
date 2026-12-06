@@ -494,6 +494,15 @@ impl Net {
                 self.push_retry = Some(Instant::now() + Duration::from_secs(5 << self.push_tries));
                 self.push_tries += 1;
             }
+            // Background now-playing updates outran ergo's metadata throttle.
+            "FAIL"
+                if m.param(0) == Some("METADATA")
+                    && m.param(1) == Some("RATE_LIMITED")
+                    && m.param(3)
+                        .is_some_and(|k| [ACTIVITY_KEY, MUSIC_KEY, ARTIST_KEY].contains(&k)) =>
+            {
+                self.activity_throttled(m.param(4));
+            }
             "353" => self.names_reply(&m),
             "366" => self.names_end(&m),
             _ => {
