@@ -173,6 +173,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.IntOffset
 import kotlin.math.roundToInt
@@ -281,6 +282,9 @@ private fun ChatScreen(
 
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
+    val focus = LocalFocusManager.current
+    // Hide the keyboard however the drawer opens (hamburger or swipe).
+    LaunchedEffect(drawer.targetValue) { if (drawer.targetValue == DrawerValue.Open) focus.clearFocus() }
     var members by remember { mutableStateOf(false) }
     var dialog by remember { mutableStateOf<String?>(null) }
     val joinVoice = rememberVoiceJoin(app)
