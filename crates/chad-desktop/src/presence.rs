@@ -199,7 +199,11 @@ mod tests {
             Game {
                 id: "1".into(),
                 name: "DARK SOULS III".into(),
-                executables: vec!["darksoulsiii.exe".into(), "game/darksoulsiii.exe".into()],
+                executables: vec![
+                    "steam:374320".into(),
+                    "darksoulsiii.exe".into(),
+                    "game/darksoulsiii.exe".into(),
+                ],
             },
             Game {
                 id: "2".into(),
@@ -225,6 +229,7 @@ mod tests {
             run(&["DarkSoulsIII.exe"]).as_deref(),
             Some("DARK SOULS III")
         );
+        assert_eq!(run(&["steam:374320"]).as_deref(), Some("DARK SOULS III"));
         assert_eq!(run(&["/opt/notdarksoulsiii.exe"]), None);
         assert_eq!(run(&[r"C:\windows\explorer.exe"]), None);
         assert_eq!(g.name("1"), Some("DARK SOULS III"));

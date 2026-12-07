@@ -97,7 +97,8 @@ fn fit(mut games: Vec<Game>) -> serde_json::Result<Vec<u8>> {
 }
 
 /// Keeps `id`, `name` and the Windows and Linux non-launcher executables of
-/// each well-formed entry.
+/// each well-formed entry, its Steam app id first as `steam:<id>` (many games
+/// list no executables, only store ids).
 fn trim(body: &[u8]) -> anyhow::Result<Vec<Game>> {
     #[derive(Deserialize)]
     struct Raw {
@@ -105,6 +106,8 @@ fn trim(body: &[u8]) -> anyhow::Result<Vec<Game>> {
         name: serde_json::Value,
         #[serde(default)]
         executables: serde_json::Value,
+        #[serde(default)]
+        third_party_skus: serde_json::Value,
     }
     let raw: Vec<Raw> = serde_json::from_slice(body)?;
     Ok(raw
@@ -115,14 +118,25 @@ fn trim(body: &[u8]) -> anyhow::Result<Vec<Game>> {
             let ok = (1..=20).contains(&id.len())
                 && id.bytes().all(|b| b.is_ascii_digit())
                 && !name.is_empty();
-            let executables = r
+            let steam = r
+                .third_party_skus
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|s| s["distributor"] == "steam")
+                .find_map(|s| s["id"].as_str()?.parse::<u32>().ok())
+                .map(|id| format!("steam:{id}"));
+            let exes = r
                 .executables
                 .as_array()
                 .into_iter()
                 .flatten()
                 .filter(|e| matches!(e["os"].as_str(), Some("win32" | "linux")))
                 .filter(|e| e["is_launcher"] != true)
-                .filter_map(|e| executable(e["name"].as_str()?))
+                .filter_map(|e| executable(e["name"].as_str()?));
+            let executables = steam
+                .into_iter()
+                .chain(exes)
                 .take(MAX_EXECUTABLES)
                 .collect();
             ok.then(|| Game {
@@ -168,6 +182,9 @@ mod tests {
                 {"name": "Celeste.exe", "os": "win32"},
                 {"name": "celeste.app", "os": "darwin"},
                 {"name": "launcher.exe", "os": "win32", "is_launcher": true}
+            ], "third_party_skus": [
+                {"distributor": "epic", "id": "E1"},
+                {"distributor": "steam", "id": "504230"}
             ]},
             {"id": 5, "name": "numeric id"},
             {"id": "12a", "name": "bad id"},
@@ -181,7 +198,7 @@ mod tests {
                 Game {
                     id: "123".into(),
                     name: "Celeste".into(),
-                    executables: vec!["celeste.exe".into()],
+                    executables: vec!["steam:504230".into(), "celeste.exe".into()],
                 },
                 Game {
                     id: "10".into(),

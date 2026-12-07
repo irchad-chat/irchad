@@ -316,6 +316,7 @@ pub struct Game {
     pub name: String,
     /// Lowercase `/`-separated path suffixes of its Windows and Linux
     /// executables, e.g. `game/darksoulsiii.exe`; a running one means it's played.
+    /// `steam:<appid>` is its Steam app id, which Linux clients see running.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub executables: Vec<String>,
 }

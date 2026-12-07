@@ -57,8 +57,24 @@ pub(super) fn paths(pid: &std::path::Path) -> Vec<String> {
         if arg0.to_ascii_lowercase().ends_with(".exe") {
             out.push(arg0.into_owned());
         }
+        out.extend(steam_app(&cmd));
     }
     out
+}
+
+/// `steam:<appid>` for Steam's `reaper SteamLaunch AppId=<appid> -- game…`,
+/// which lives as long as the game; Discord lists many games only by app id.
+fn steam_app(cmdline: &[u8]) -> Option<String> {
+    let mut args = cmdline.split(|b| *b == 0);
+    let reaper = args.next()?.rsplit(|b| *b == b'/').next()? == b"reaper";
+    if !reaper || args.next()? != b"SteamLaunch" {
+        return None;
+    }
+    let id = args
+        .take_while(|a| *a != b"--")
+        .find_map(|a| a.strip_prefix(b"AppId="))?;
+    let id: u32 = std::str::from_utf8(id).ok()?.parse().ok()?;
+    Some(format!("steam:{id}"))
 }
 
 /// Signals queued between polls; a player spamming more just loses the oldest.
@@ -233,6 +249,19 @@ mod tests {
         );
         assert_eq!(player_id("org.mpris.MediaPlayer2."), None);
         assert_eq!(player_id("org.freedesktop.Notifications"), None);
+    }
+
+    #[test]
+    fn steam_apps() {
+        use super::steam_app;
+        let cmd = b"/home/me/.local/share/Steam/steamrt64/reaper\0SteamLaunch\0AppId=3079210\0--\0/x/proton\0";
+        assert_eq!(steam_app(cmd).as_deref(), Some("steam:3079210"));
+        assert_eq!(
+            steam_app(b"/usr/bin/reaper\0SteamLaunch\0--\0AppId=1\0"),
+            None
+        );
+        assert_eq!(steam_app(b"/usr/bin/bash\0SteamLaunch\0AppId=1\0"), None);
+        assert_eq!(steam_app(b"reaper\0SteamLaunch\0AppId=-1\0"), None);
     }
 
     #[test]
