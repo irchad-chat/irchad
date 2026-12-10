@@ -16,7 +16,8 @@ use crate::screen::{AppSink, AudioApp};
 use crate::{Device, Devices, RATE};
 
 enum Cmd {
-    Start(Option<String>, Option<String>),
+    /// (mic, input, output).
+    Start(bool, Option<String>, Option<String>),
     Stop,
     /// Capture an app's output for screen share (`object.serial`), or stop.
     App(Option<(String, AppSink)>),
@@ -87,8 +88,8 @@ impl PipeWire {
 }
 
 impl Backend for PipeWire {
-    fn start(&self, input: Option<String>, output: Option<String>) {
-        self.send(Cmd::Start(input, output));
+    fn start(&self, mic: bool, input: Option<String>, output: Option<String>) {
+        self.send(Cmd::Start(mic, input, output));
     }
 
     fn stop(&self) {
@@ -252,11 +253,10 @@ fn run(
             }
             // Dropping a stream disconnects it.
             streams.borrow_mut().clear();
-            if let Cmd::Start(input, output) = cmd {
-                for (dir, target) in [
-                    (spa::utils::Direction::Input, input),
-                    (spa::utils::Direction::Output, output),
-                ] {
+            if let Cmd::Start(mic, input, output) = cmd {
+                let input = mic.then_some((spa::utils::Direction::Input, input));
+                let output = Some((spa::utils::Direction::Output, output));
+                for (dir, target) in input.into_iter().chain(output) {
                     match stream(&core, &shared, dir, target) {
                         Ok(s) => streams.borrow_mut().push(s),
                         Err(e) => tracing::error!("PipeWire {dir:?} stream: {e}"),

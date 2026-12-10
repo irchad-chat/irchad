@@ -31,7 +31,9 @@ Push to talk works while IrChad is in the background on Windows, on X11, and on 
 
 When you share your screen in the desktop app, tick **Get a public link** in the share dialog. The link is copied when sharing starts, and **Copy link** under the call copies it again. Anyone can open it in a browser and watch, no account needed. People in the call watch your share the same way they always do.
 
-Viewers see your screen and hear its app audio. If you also tick **Include the call's audio**, they hear the call too: everyone's voice, and yours. Everyone in the call sees a warning while that's on. Whispers never go out.
+In the desktop and Android apps, opening a public link on a network you're signed in to plays the stream right in the app, with no browser and no need to join the call. It shows like any screen share. On desktop, the speaker button sets its volume. Links on networks you're not signed in to still open in the browser.
+
+Viewers see your screen and hear its app audio. If you also tick **Include the call's audio**, they hear the call too: everyone's voice, and yours. Everyone else's voice is evened out so nobody is much quieter than the rest. Yours goes out as your voice settings send it to the call, only turned down if you're louder than everyone else. Your app audio sits a little under the voices. Everyone in the call sees a warning while that's on. Whispers never go out.
 
 If you have a newer Nvidia graphics card (RTX 40 and later), your share is AV1 video, and viewers need a browser whose WebRTC plays AV1. Chromium-based browsers like Chrome, Edge and Brave do, but some Firefox builds like LibreWolf don't. The watch page tells viewers when theirs can't. To reach every browser, pick **Best compatibility (H.264)** in **Settings → Screen Sharing**.
 

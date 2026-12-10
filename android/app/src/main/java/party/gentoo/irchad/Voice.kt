@@ -107,7 +107,7 @@ class Calls(private val app: IrChad) : Voice {
     private var room: Room? = null
     private var job: Job? = null
     /** Same trust as the core (D42): the system's CAs plus any in `files/certs`. */
-    private val http: OkHttpClient? by lazy {
+    internal val http: OkHttpClient? by lazy {
         val extra = File(app.filesDir, "certs").listFiles().orEmpty().filter { it.isFile }
         if (extra.isEmpty()) return@lazy null
         val ks = KeyStore.getInstance("AndroidCAStore").apply { load(null) }
@@ -274,6 +274,8 @@ class Calls(private val app: IrChad) : Voice {
 
     /** Watch someone's screen share, or stop with `null`. */
     fun watch(identity: String?) {
+        // One video at a time: a stream from its link gives way (D119).
+        if (identity != null) app.streams.stop()
         val r = room ?: return
         val s = state.value ?: return
         if (s.watching == identity) return

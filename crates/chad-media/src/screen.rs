@@ -23,7 +23,7 @@ use livekit::webrtc::video_frame::{I420Buffer, VideoBuffer, VideoFrame, VideoRot
 use livekit::webrtc::video_source::{RtcVideoSource, VideoResolution, native::NativeVideoSource};
 use serde::{Deserialize, Serialize};
 
-use crate::engine::{PREVIEW_SCREEN, Shared, lock};
+use crate::engine::{Leveler, PREVIEW_SCREEN, Shared, lock};
 use crate::{RATE, Voice};
 
 /// Bigger than any real screen; D14 for what peers send us, sanity for what
@@ -442,7 +442,12 @@ pub(crate) async fn start(
         {
             Ok(p) => {
                 tracks.push(p.sid());
-                voice.backend.capture_app(Some((app, app_sink(source))));
+                // Under the voices when they're in the stream too (D118).
+                let level = public.as_ref().is_some_and(|p| p.call_audio);
+                let level = level.then(Leveler::app);
+                voice
+                    .backend
+                    .capture_app(Some((app, app_sink(source, level))));
             }
             Err(e) => tracing::warn!("publishing app audio: {e}"),
         }
@@ -772,15 +777,19 @@ fn fit(w: u32, h: u32, bounds: Option<(u32, u32)>) -> Option<(u32, u32)> {
 /// Interleaved stereo from the app capture → 10 ms frames for LiveKit.
 pub type AppSink = Box<dyn FnMut(&[i16]) + Send>;
 
-fn app_sink(source: NativeAudioSource) -> AppSink {
+fn app_sink(source: NativeAudioSource, mut level: Option<Leveler>) -> AppSink {
     const TEN_MS: usize = RATE as usize / 100 * 2;
     let mut buf = Vec::with_capacity(TEN_MS * 2);
     Box::new(move |samples: &[i16]| {
         buf.extend_from_slice(samples);
         let (chunks, rest) = buf.as_chunks::<TEN_MS>();
         for chunk in chunks {
+            let mut data = chunk.to_vec();
+            if let Some(l) = &mut level {
+                l.apply(&mut data);
+            }
             let f = AudioFrame {
-                data: chunk.into(),
+                data: data.into(),
                 sample_rate: RATE,
                 num_channels: 2,
                 samples_per_channel: (TEN_MS / 2) as u32,

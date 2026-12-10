@@ -195,6 +195,7 @@ class Focus(val network: String, val target: String?)
 fun Root(app: IrChad, invite: String?, open: Focus?, pip: Boolean, inviteTaken: () -> Unit) {
     val tick by app.version.collectAsState()
     val call by app.calls.state.collectAsState()
+    val stream by app.streams.state.collectAsState()
     val nets = remember(tick) { app.client.networks() }
     var adding by rememberSaveable { mutableStateOf(false) }
     // The network (and channel) a finished join should show.
@@ -241,7 +242,8 @@ fun Root(app: IrChad, invite: String?, open: Focus?, pip: Boolean, inviteTaken: 
             onCancel = if (nets.isEmpty()) null else close,
         )
         nets.isEmpty() -> Surface(Modifier.fillMaxSize()) {}
-        call?.watching != null && pip -> ScreenViewer(app, call!!, pip = true)
+        call?.watching != null && pip -> CallScreen(app, call!!, pip = true)
+        stream != null && pip -> StreamScreen(app, stream!!, pip = true)
         else -> Box(Modifier.fillMaxSize()) {
             ChatScreen(app, tick, nets, focus, call) { adding = true }
             BackgroundOnboarding(app)
@@ -250,7 +252,8 @@ fun Root(app: IrChad, invite: String?, open: Focus?, pip: Boolean, inviteTaken: 
             shared?.let { sh ->
                 ShareSheet(app, sh, nets, onSent = { focus = it; app.shared.value = null }) { app.shared.value = null }
             }
-            call?.takeIf { it.watching != null }?.let { ScreenViewer(app, it, pip = false) }
+            call?.takeIf { it.watching != null }?.let { CallScreen(app, it, pip = false) }
+            stream?.let { StreamScreen(app, it, pip = false) }
         }
     }
 }
@@ -2008,10 +2011,27 @@ fun SoundboardSheet(app: IrChad) {
     }
 }
 
-/** Someone's screen share, over everything (or alone, in picture-in-picture). */
+/** The call member's screen share we watch. */
 @Composable
-private fun ScreenViewer(app: IrChad, call: CallState, pip: Boolean) {
-    BackHandler(!pip) { app.calls.watch(null) }
+private fun CallScreen(app: IrChad, call: CallState, pip: Boolean) =
+    ScreenViewer(app, "${call.watching}'s screen", call.screen, app.calls.room(), pip) { app.calls.watch(null) }
+
+/** A public stream watched from its link (D119). */
+@Composable
+private fun StreamScreen(app: IrChad, stream: StreamState, pip: Boolean) =
+    ScreenViewer(app, "${stream.streamer}'s stream", stream.screen, app.streams.room(), pip) { app.streams.stop() }
+
+/** A screen share, over everything (or alone, in picture-in-picture). `room` is the one `track` came from. */
+@Composable
+private fun ScreenViewer(
+    app: IrChad,
+    title: String,
+    track: io.livekit.android.room.track.VideoTrack?,
+    room: io.livekit.android.room.Room?,
+    pip: Boolean,
+    onClose: () -> Unit,
+) {
+    BackHandler(!pip) { onClose() }
     val activity = LocalContext.current as? android.app.Activity
     var landscape by rememberSaveable { mutableStateOf(false) }
     DisposableEffect(landscape) {
@@ -2037,7 +2057,6 @@ private fun ScreenViewer(app: IrChad, call: CallState, pip: Boolean) {
             .transformable(zoom, enabled = !pip),
         contentAlignment = Alignment.Center,
     ) {
-        val track = call.screen
         if (track == null) {
             CircularProgressIndicator()
         } else {
@@ -2053,7 +2072,7 @@ private fun ScreenViewer(app: IrChad, call: CallState, pip: Boolean) {
                 AndroidView(
                     factory = { ctx ->
                         TextureViewRenderer(ctx).apply {
-                            app.calls.room()?.initVideoRenderer(this)
+                            room?.initVideoRenderer(this)
                             setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FIT)
                             track.addRenderer(this)
                         }
@@ -2079,7 +2098,7 @@ private fun ScreenViewer(app: IrChad, call: CallState, pip: Boolean) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    "${call.watching}'s screen", color = Color.White,
+                    title, color = Color.White,
                     modifier = Modifier.weight(1f).padding(start = 8.dp),
                 )
                 IconButton(onClick = { landscape = !landscape }) {
@@ -2088,7 +2107,7 @@ private fun ScreenViewer(app: IrChad, call: CallState, pip: Boolean) {
                         if (landscape) "Back to portrait" else "Turn to landscape", tint = Color.White,
                     )
                 }
-                IconButton(onClick = { app.calls.watch(null) }) {
+                IconButton(onClick = onClose) {
                     Icon(Icons.Default.Close, "Stop watching", tint = Color.White)
                 }
             }

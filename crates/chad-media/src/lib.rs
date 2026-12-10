@@ -193,8 +193,9 @@ pub enum Quality {
 pub struct Voice {
     pub(crate) shared: Arc<engine::Shared>,
     backend: Arc<dyn platform::Backend>,
-    /// Why the engine runs: (calls, testing).
-    users: Arc<Mutex<(u32, bool)>>,
+    /// Why the engine runs: (calls, testing, link viewers). Viewers only
+    /// need playback; the mic stays closed for them.
+    users: Arc<Mutex<Users>>,
 }
 
 impl Voice {
@@ -218,15 +219,17 @@ impl Voice {
         let old = self.shared.settings();
         let devices_changed = (&old.input, &old.output) != (&s.input, &s.output);
         self.shared.set_settings(s.clone());
-        if devices_changed && self.running() {
-            self.start_backend(s);
+        let mode = mode(&engine::lock(&self.users));
+        if devices_changed && mode != Mode::Off {
+            self.start_backend(s, mode == Mode::Full);
         }
     }
 
-    /// Opens the picked devices, following any whose id changed.
-    fn start_backend(&self, mut s: AudioSettings) {
+    /// Opens the picked devices, following any whose id changed; the mic too
+    /// with `mic`.
+    fn start_backend(&self, mut s: AudioSettings, mic: bool) {
         s.rematch(&self.backend.devices());
-        self.backend.start(s.input, s.output);
+        self.backend.start(mic, s.input, s.output);
     }
 
     pub fn devices(&self) -> Devices {
@@ -410,6 +413,13 @@ impl Voice {
         room::watch_stream(&self.shared, room, url, token).await
     }
 
+    /// Watches the public stream in `room` from its link, call audio and
+    /// all, whether or not we're in a call. A share in our own call is
+    /// watched the way call members watch it instead.
+    pub async fn watch_link(&self, room: String, url: &str, token: &str) -> Result<(), String> {
+        room::watch_link(self, room, url, token).await
+    }
+
     /// The capture behind share `id` ended by itself.
     pub(crate) fn end_share(&self, id: u64, camera: bool) {
         self.end(Some(id), camera);
@@ -523,30 +533,65 @@ impl Voice {
             .map(|(_, s)| s.clone())
     }
 
-    fn running(&self) -> bool {
-        let u = *crate::engine::lock(&self.users);
-        u.0 > 0 || u.1
-    }
-
     /// Starts or stops audio I/O when the reasons to run change.
-    pub(crate) fn update(&self, f: impl FnOnce(&mut (u32, bool))) {
+    pub(crate) fn update(&self, f: impl FnOnce(&mut Users)) {
         let mut u = crate::engine::lock(&self.users);
-        let before = u.0 > 0 || u.1;
+        let before = mode(&u);
         f(&mut u);
-        let after = u.0 > 0 || u.1;
+        let after = mode(&u);
         drop(u);
-        match (before, after) {
-            (false, true) => {
-                let s = self.shared.settings();
-                engine::start_dsp(self.shared.clone());
-                self.start_backend(s);
-            }
-            (true, false) => {
-                self.backend.stop();
-                engine::stop_dsp(&self.shared);
-            }
-            _ => {}
+        if before == after {
+            return;
         }
+        if before == Mode::Full {
+            engine::stop_dsp(&self.shared);
+        }
+        match after {
+            Mode::Off => self.backend.stop(),
+            Mode::Playback => self.start_backend(self.shared.settings(), false),
+            Mode::Full => {
+                engine::start_dsp(self.shared.clone());
+                self.start_backend(self.shared.settings(), true);
+            }
+        }
+    }
+}
+
+/// (calls, testing, link viewers): see [`Voice`]'s `users`.
+pub(crate) type Users = (u32, bool, u32);
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    Off,
+    /// Speakers only, for a stream watched from its link.
+    Playback,
+    /// Mic and speakers, and the DSP between them.
+    Full,
+}
+
+fn mode(u: &Users) -> Mode {
+    if u.0 > 0 || u.1 {
+        Mode::Full
+    } else if u.2 > 0 {
+        Mode::Playback
+    } else {
+        Mode::Off
+    }
+}
+
+/// Keeps the speakers open while a link viewer lives.
+pub(crate) struct Listening(Voice);
+
+impl Listening {
+    pub(crate) fn new(voice: &Voice) -> Self {
+        voice.update(|u| u.2 += 1);
+        Self(voice.clone())
+    }
+}
+
+impl Drop for Listening {
+    fn drop(&mut self) {
+        self.0.update(|u| u.2 = u.2.saturating_sub(1));
     }
 }
 

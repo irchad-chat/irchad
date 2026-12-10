@@ -13,7 +13,8 @@ use crate::engine::{Shared, lock};
 use crate::{Device, Devices, RATE};
 
 enum Cmd {
-    Start(Option<String>, Option<String>),
+    /// (mic, input, output).
+    Start(bool, Option<String>, Option<String>),
     Stop,
     /// A stream died (device unplugged, say): reopen on the same settings,
     /// which falls back to the default if the device is gone.
@@ -47,7 +48,7 @@ impl Cpal {
             .spawn(move || {
                 let mut streams = Vec::new();
                 let (mut effect, mut playing) = (None, 0);
-                let (mut last, mut running) = ((None, None), false);
+                let (mut last, mut running) = ((false, None, None), false);
                 while let Ok(cmd) = rx.recv() {
                     match cmd {
                         Cmd::Play(clip) => {
@@ -68,7 +69,7 @@ impl Cpal {
                         _ => streams.clear(),
                     }
                     match cmd {
-                        Cmd::Start(i, o) => (last, running) = ((i, o), true),
+                        Cmd::Start(m, i, o) => (last, running) = ((m, i, o), true),
                         Cmd::Stop => running = false,
                         Cmd::Restart => std::thread::sleep(Duration::from_millis(500)),
                         Cmd::Play(_) | Cmd::Played(_) => {}
@@ -77,7 +78,10 @@ impl Cpal {
                         continue;
                     }
                     for input in [true, false] {
-                        let id = if input { &last.0 } else { &last.1 };
+                        if input && !last.0 {
+                            continue;
+                        }
+                        let id = if input { &last.1 } else { &last.2 };
                         match open(&shared, input, id.as_deref(), restart.clone()) {
                             Ok(s) => streams.push(s),
                             Err(e) => tracing::error!("audio {}: {e}", direction(input)),
@@ -102,8 +106,8 @@ impl Cpal {
 }
 
 impl Backend for Cpal {
-    fn start(&self, input: Option<String>, output: Option<String>) {
-        let _ = lock(&self.tx).send(Cmd::Start(input, output));
+    fn start(&self, mic: bool, input: Option<String>, output: Option<String>) {
+        let _ = lock(&self.tx).send(Cmd::Start(mic, input, output));
     }
 
     fn stop(&self) {

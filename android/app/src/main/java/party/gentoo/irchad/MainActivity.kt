@@ -22,7 +22,10 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalContext
 
 class MainActivity : ComponentActivity() {
@@ -44,13 +47,20 @@ class MainActivity : ComponentActivity() {
         }
         // Picture-in-picture follows the share's shape, and enters by itself on API 31+.
         lifecycleScope.launch {
-            app.calls.state.map { it?.watching != null }.distinctUntilChanged()
+            app.calls.state.map { it?.watching != null }
+                .combine(app.streams.state.map { it != null }) { a, b -> a || b }
+                .distinctUntilChanged()
                 .combine(app.calls.frame) { _, _ -> }
                 .collect { runCatching { setPictureInPictureParams(pipParams()) } }
         }
         setContent {
             IrChadTheme {
-                Root(app, invite.value, open.value, pip.value) { invite.value = null }
+                // Public stream links open here, not in the browser (D119).
+                val browser = LocalUriHandler.current
+                val links = remember(browser) { WatchLinks(app, browser) }
+                CompositionLocalProvider(LocalUriHandler provides links) {
+                    Root(app, invite.value, open.value, pip.value) { invite.value = null }
+                }
             }
         }
     }
@@ -76,7 +86,9 @@ class MainActivity : ComponentActivity() {
         (application as IrChad).notifier.foreground(false)
     }
 
-    private fun watching() = (application as IrChad).calls.state.value?.watching != null
+    private fun watching() = (application as IrChad).let {
+        it.calls.state.value?.watching != null || it.streams.state.value != null
+    }
 
     private fun pipParams(): PictureInPictureParams {
         val (w, h) = (application as IrChad).calls.frame.value ?: (16 to 9)

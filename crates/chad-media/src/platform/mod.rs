@@ -21,9 +21,9 @@ mod other;
 pub mod portal;
 
 pub trait Backend: Send + Sync {
-    /// (Re)opens capture and playback on these devices (`None`: the default),
-    /// feeding [`Shared::capture`] and pulling [`Shared::render`].
-    fn start(&self, input: Option<String>, output: Option<String>);
+    /// (Re)opens playback, and capture with `mic`, on these devices (`None`:
+    /// the default), feeding [`Shared::capture`] and pulling [`Shared::render`].
+    fn start(&self, mic: bool, input: Option<String>, output: Option<String>);
     /// Closes both; the mic is off.
     fn stop(&self);
     fn devices(&self) -> Devices;

@@ -260,6 +260,9 @@ final class Bridge: Listener, @unchecked Sendable {
         main { $0.passwordSet = PasswordResult(network: network, error: error) }
     }
 
+    // iOS doesn't watch public streams in-app yet (D119).
+    func streamToken(network: String, room: String, livekit: String?, token: String?, error: String?) {}
+
     func admin(network: String, editConfig: Bool, error: String?) {
         main { $0.adminEvents.append(.info(network: network, editConfig: editConfig, error: error)) }
     }

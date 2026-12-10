@@ -55,6 +55,8 @@ class IrChad : Application() {
     val adminEvents = MutableSharedFlow<AdminEvent>(extraBufferCapacity = 16)
 
     val calls by lazy { Calls(this) }
+    /** A public stream watched from its link (D119). */
+    val streams by lazy { Streams(this) }
     val media by lazy { Media(this) }
     val notifier by lazy { Notifier(this) }
     val sounds by lazy { Sounds(this) }
@@ -145,6 +147,9 @@ class IrChad : Application() {
                 override fun passwordSet(network: String, error: String?) {
                     passwordSet.tryEmit(network to error)
                 }
+
+                override fun streamToken(network: String, room: String, livekit: String?, token: String?, error: String?) =
+                    streams.gotToken(room, livekit, token, error)
 
                 override fun admin(network: String, editConfig: Boolean, error: String?) {
                     adminEvents.tryEmit(AdminEvent.Info(network, editConfig, error))

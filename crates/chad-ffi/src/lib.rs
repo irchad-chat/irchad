@@ -75,6 +75,16 @@ pub trait Listener: Send + Sync {
     fn discord_needs_name(&self, invite: String, suggestion: String, error: Option<String>);
     /// The answer to `Client::set_password`: `None` when it worked.
     fn password_set(&self, network: String, error: Option<String>);
+    /// The answer to `Client::watch_stream` (D119): where to connect
+    /// (`livekit`) and a watch-only `token` for stream room `room`, or `error`.
+    fn stream_token(
+        &self,
+        network: String,
+        room: String,
+        livekit: Option<String>,
+        token: Option<String>,
+        error: Option<String>,
+    );
     /// The answer to `Client::admin` (D110): whether we may edit chadd.toml
     /// too, or why we're no admin (`error`).
     fn admin(&self, network: String, edit_config: bool, error: Option<String>);
@@ -343,6 +353,20 @@ pub fn parse_invite(invite: String) -> Option<InviteInfo> {
         origin: i.origin,
         channel: i.channel,
     })
+}
+
+/// A public stream's link (D87): its network and stream room.
+#[derive(uniffi::Record)]
+pub struct WatchLink {
+    pub origin: String,
+    pub room: String,
+}
+
+/// `https://<origin>/watch/<code>`, or `None` for any other link (D119).
+#[uniffi::export]
+pub fn parse_watch_link(url: String) -> Option<WatchLink> {
+    let (origin, room) = chad_core::invite::watch_link(&url)?;
+    Some(WatchLink { origin, room })
 }
 
 /// One of the first-launch cards.

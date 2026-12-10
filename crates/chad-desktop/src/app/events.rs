@@ -211,17 +211,31 @@ impl App {
             }
             Event::StreamToken { room, result, .. } => match result {
                 Ok((url, token)) => {
+                    let link = self.link_asked.as_ref() == Some(&room);
+                    if link {
+                        self.link_asked = None;
+                    }
                     let (tx, rx) = std::sync::mpsc::channel();
                     let (v, ctx) = (self.voice.clone(), ctx.clone());
                     tokio::spawn(async move {
-                        if let Err(e) = v.watch_stream(room, &url, &token).await {
+                        let r = if link {
+                            v.watch_link(room, &url, &token).await
+                        } else {
+                            v.watch_stream(room, &url, &token).await
+                        };
+                        if let Err(e) = r {
                             let _ = tx.send(e);
                             ctx.request_repaint();
                         }
                     });
                     self.stream_status = Some(rx);
                 }
-                Err(e) => self.toast(format!("Couldn't open the stream: {e}")),
+                Err(e) => {
+                    if self.link_asked.as_ref() == Some(&room) {
+                        self.link_asked = None;
+                    }
+                    self.toast(format!("Couldn't open the stream: {e}"));
+                }
             },
             Event::Uploaded {
                 network,

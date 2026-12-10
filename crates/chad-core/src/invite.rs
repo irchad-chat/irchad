@@ -73,6 +73,18 @@ pub fn parse(input: &str) -> Result<Invite, String> {
     })
 }
 
+/// A public stream's link (D87), `https://<origin>/watch/<code>`: its
+/// network's origin and the stream's LiveKit room.
+pub fn watch_link(input: &str) -> Option<(String, String)> {
+    let url = Url::parse(input.trim()).ok()?;
+    if url.scheme() != "https" || url.host_str().is_none_or(str::is_empty) {
+        return None;
+    }
+    let code = url.path().strip_prefix("/watch/")?.trim_end_matches('/');
+    let room = chad_proto::stream::room_of(code)?;
+    Some((url.origin().ascii_serialization(), room))
+}
+
 /// A network id naming a classic IRC network, not an IrChad server (D72).
 pub fn classic(origin: &str) -> bool {
     !origin.starts_with("https://")
@@ -119,6 +131,27 @@ mod tests {
             )
         );
         assert_eq!(ok("https://chat.example.com/meet/nope").1, None);
+    }
+
+    #[test]
+    fn watch_links_name_their_room() {
+        let code = "0123456789ABCDEFGHIJKLMNOPQRSTUV0123";
+        assert_eq!(
+            watch_link(&format!("https://chat.example.com/watch/{code}")),
+            Some((
+                "https://chat.example.com".into(),
+                format!("stream-{}", code.to_ascii_lowercase())
+            ))
+        );
+        assert_eq!(watch_link("https://chat.example.com/watch/nope"), None);
+        assert_eq!(
+            watch_link(&format!("https://chat.example.com/meet/{code}")),
+            None
+        );
+        assert_eq!(
+            watch_link(&format!("http://chat.example.com/watch/{code}")),
+            None
+        );
     }
 
     #[test]

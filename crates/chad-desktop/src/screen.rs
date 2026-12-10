@@ -429,10 +429,11 @@ pub fn stage(
 ) -> Option<StageAction> {
     let who = voice.watching()?;
     let camera = voice.watching_camera();
+    // `None`: a stream from its link, not someone in our call (D119).
     let (watchers, own, name) = voice
         .call()
         .and_then(|c| c.participants.into_iter().find(|p| p.identity == who))
-        .map_or((0, false, None), |p| (p.watchers, p.local, p.name));
+        .map_or((None, false, None), |p| (Some(p.watchers), p.local, p.name));
     let mut action = None;
     ui.horizontal(|ui| {
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -509,7 +510,7 @@ pub fn stage(
                         ui.add(egui::Label::new(title).truncate());
                     }
                 }
-                if !camera {
+                if let Some(watchers) = watchers.filter(|_| !camera) {
                     let watching =
                         RichText::new(format!("{} {watchers} watching", icons::EYE)).weak();
                     ui.add(egui::Label::new(watching).truncate());

@@ -552,6 +552,8 @@ pub(crate) struct Viewer {
     room: Arc<Room>,
     task: JoinHandle<()>,
     shared: Arc<Shared>,
+    /// A link viewer's hold on the speakers (D119); `None` in a call.
+    listening: Option<crate::Listening>,
 }
 
 /// Its audio's mixer keys start with this.
@@ -597,7 +599,7 @@ pub async fn watch_stream(
 ) -> Result<(), String> {
     let mut options = RoomOptions::default();
     options.auto_subscribe = false;
-    let (lk, mut events) = Room::connect(url, token, options).await.map_err(|e| {
+    let (lk, events) = Room::connect(url, token, options).await.map_err(|e| {
         tracing::warn!("stream connect: {e}");
         "Couldn't open the stream.".to_owned()
     })?;
@@ -610,11 +612,68 @@ pub async fn watch_stream(
         let _ = lk.close().await;
         return Ok(());
     }
-    let want = |p: &RemoteTrackPublication| {
-        let ok = matches!(
-            p.source(),
-            TrackSource::Screenshare | TrackSource::ScreenshareAudio
-        ) && p.name() != CALL_AUDIO;
+    open_viewer(shared, lk, events, identity, false, None);
+    Ok(())
+}
+
+/// Watches the public stream in `room` from its link (D119): screen, app
+/// audio and the call's audio, with the speakers open even outside a call.
+pub async fn watch_link(voice: &Voice, room: String, url: &str, token: &str) -> Result<(), String> {
+    let shared = &voice.shared;
+    // A share in our own call (ours too): watched as call members watch it,
+    // so we don't hear the call twice.
+    let member = shared.call().and_then(|c| {
+        c.participants
+            .into_iter()
+            .find(|p| p.stream.as_deref() == Some(room.as_str()))
+    });
+    if let Some(p) = member {
+        watch(shared, Some((p.identity, false)));
+        return Ok(());
+    }
+    let mut options = RoomOptions::default();
+    options.auto_subscribe = false;
+    let (lk, events) = Room::connect(url, token, options).await.map_err(|e| {
+        tracing::warn!("stream connect: {e}");
+        "Couldn't open the stream.".to_owned()
+    })?;
+    let lk = Arc::new(lk);
+    // Viewers are hidden, so whoever's there is the streamer.
+    let streamer = lk
+        .remote_participants()
+        .values()
+        .take(MAX_PARTICIPANTS)
+        .map(|p| short(&p.identity().to_string()))
+        .find(|i| !i.is_empty());
+    let Some(identity) = streamer.filter(|_| lk.name() == room) else {
+        let _ = lk.close().await;
+        return Err("This stream has ended.".into());
+    };
+    // Off whatever we watched, then onto the streamer.
+    watch(shared, None);
+    *lock(&shared.watching) = Some((identity.clone(), false));
+    let listening = crate::Listening::new(voice);
+    open_viewer(shared, lk, events, identity, true, Some(listening));
+    Ok(())
+}
+
+/// Subscribes to the share in stream room `lk`, from `identity`, and plays
+/// it until the room goes or the viewer is dropped. `call_audio`: the call's
+/// audio too, for someone not in the call.
+fn open_viewer(
+    shared: &Arc<Shared>,
+    lk: Arc<Room>,
+    mut events: tokio::sync::mpsc::UnboundedReceiver<RoomEvent>,
+    identity: String,
+    call_audio: bool,
+    listening: Option<crate::Listening>,
+) {
+    let want = move |p: &RemoteTrackPublication| {
+        let ok = match p.source() {
+            TrackSource::Screenshare | TrackSource::ScreenshareAudio => p.name() != CALL_AUDIO,
+            TrackSource::Unknown => call_audio && p.name() == CALL_AUDIO,
+            _ => false,
+        };
         if ok && !p.is_subscribed() {
             p.set_subscribed(true);
         }
@@ -636,16 +695,28 @@ pub async fn watch_stream(
                 } if publication.source() == TrackSource::Screenshare => {
                     tasks.spawn(view(t, (identity.clone(), false), s.clone()));
                 }
+                // The screen's audio, or the call's (only subscribed when wanted);
+                // both on the one stream volume.
                 RoomEvent::TrackSubscribed {
                     track: RemoteTrack::Audio(t),
                     publication,
                     ..
-                } if publication.source() == TrackSource::ScreenshareAudio => {
+                } if matches!(
+                    publication.source(),
+                    TrackSource::ScreenshareAudio | TrackSource::Unknown
+                ) =>
+                {
                     let key = format!("{VIEWER_KEY}{}", publication.sid());
                     if let Some(tx) = s.add_source(&key, &identity, Kind::Screen) {
                         let loud = Arc::new(AtomicU64::new(0));
                         tasks.spawn(play(t, tx, loud, epoch, None));
                     }
+                }
+                // The streamer left: the stream is over.
+                RoomEvent::ParticipantDisconnected(p)
+                    if short(&p.identity().to_string()) == identity =>
+                {
+                    break;
                 }
                 RoomEvent::Disconnected { .. } => break,
                 _ => {}
@@ -660,6 +731,18 @@ pub async fn watch_stream(
             .is_some_and(|v| Arc::ptr_eq(&v.room, &r))
             .then(|| v.take());
         drop(v);
+        if old
+            .as_ref()
+            .is_some_and(|v| v.as_ref().is_some_and(|v| v.listening.is_some()))
+        {
+            // Nothing else ends a link viewer's stage.
+            let mut w = lock(&s.watching);
+            if w.as_ref().is_some_and(|w| w.0 == identity) {
+                *w = None;
+                drop(w);
+                *lock(&s.screen) = None;
+            }
+        }
         drop(old);
         (s.notify)();
     });
@@ -667,10 +750,10 @@ pub async fn watch_stream(
         room: lk,
         task,
         shared: shared.clone(),
+        listening,
     });
     drop(old);
     (shared.notify)();
-    Ok(())
 }
 
 /// Decodes the watched share or camera, `target` (identity, camera), into

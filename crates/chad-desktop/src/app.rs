@@ -142,6 +142,8 @@ pub struct App {
     stream_link: Option<Url>,
     /// The stream room we asked a token for, so we ask once per watch.
     stream_asked: Option<String>,
+    /// The stream room of a watch link we opened (D119), until its token comes.
+    link_asked: Option<String>,
     stage: Stage,
     picker: Option<Picker>,
     switcher: Option<Switcher>,
@@ -585,6 +587,7 @@ impl App {
             stream_status: None,
             stream_link: None,
             stream_asked: None,
+            link_asked: None,
             stage: Stage::default(),
             picker: None,
             switcher: None,
@@ -814,9 +817,47 @@ impl App {
         }
     }
 
+    /// A public stream's link on a network we're signed in to: watched here
+    /// instead of in the browser (D119). False for any other link.
+    fn open_watch_link(&mut self, url: &str) -> bool {
+        let Some((origin, room)) = invite::watch_link(url) else {
+            return false;
+        };
+        if self.net_idx(&origin).is_none() {
+            return false;
+        }
+        self.send(&origin, NetCommand::StreamToken { room: room.clone() });
+        self.link_asked = Some(room);
+        true
+    }
+
+    /// Takes this frame's watch links out of the links egui is about to
+    /// open in the browser, wherever they were clicked.
+    fn take_watch_links(&mut self, ctx: &egui::Context) {
+        let mut links = Vec::new();
+        ctx.output_mut(|o| {
+            o.commands.retain(|c| match c {
+                egui::OutputCommand::OpenUrl(u) if invite::watch_link(&u.url).is_some() => {
+                    links.push(u.url.clone());
+                    false
+                }
+                _ => true,
+            });
+        });
+        for url in links {
+            if !self.open_watch_link(&url) {
+                ctx.open_url(egui::OpenUrl::new_tab(url));
+            }
+        }
+    }
+
     /// A pasted or forwarded invite: show the network if we're in it already,
-    /// otherwise open "Join a network" on its sign-in step.
+    /// otherwise open "Join a network" on its sign-in step. A watch link for
+    /// a network we're in opens the stream.
     fn open_invite(&mut self, url: &str) {
+        if self.open_watch_link(url) {
+            return;
+        }
         match invite::parse(url) {
             Ok(inv) => {
                 if let Some(i) = self.net_idx(&inv.origin) {
@@ -1161,7 +1202,32 @@ impl eframe::App for App {
         }
     }
 
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
+        self.frame_ui(ui, frame);
+        self.take_watch_links(&ctx);
+    }
+
+    /// See-through where nothing's drawn: the overlay's window. The main
+    /// window is opaque and its panels cover it.
+    fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
+        [0.0; 4]
+    }
+
+    fn save(&mut self, storage: &mut dyn eframe::Storage) {
+        self.settings.last_call = match &self.view.call {
+            Some((net, VoiceState::Connecting { channel } | VoiceState::Connected { channel })) => {
+                Some((net.clone(), channel.clone()))
+            }
+            // Not rejoined yet: keep offering it.
+            _ => self.rejoin.clone(),
+        };
+        eframe::set_value(storage, settings::KEY, &self.settings);
+    }
+}
+
+impl App {
+    fn frame_ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.overlay_ui(&ctx);
         for n in &mut self.view.nets {
@@ -1311,22 +1377,5 @@ impl eframe::App for App {
         self.dialogs(&ctx);
         // Picks made while drawing show next frame.
         self.tile(&ctx);
-    }
-
-    /// See-through where nothing's drawn: the overlay's window. The main
-    /// window is opaque and its panels cover it.
-    fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
-        [0.0; 4]
-    }
-
-    fn save(&mut self, storage: &mut dyn eframe::Storage) {
-        self.settings.last_call = match &self.view.call {
-            Some((net, VoiceState::Connecting { channel } | VoiceState::Connected { channel })) => {
-                Some((net.clone(), channel.clone()))
-            }
-            // Not rejoined yet: keep offering it.
-            _ => self.rejoin.clone(),
-        };
-        eframe::set_value(storage, settings::KEY, &self.settings);
     }
 }

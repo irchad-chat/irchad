@@ -113,6 +113,15 @@ impl Listener for Nop {
     fn open_url(&self, _: String) {}
     fn discord_needs_name(&self, _: String, _: String, _: Option<String>) {}
     fn password_set(&self, _: String, _: Option<String>) {}
+    fn stream_token(
+        &self,
+        _: String,
+        _: String,
+        _: Option<String>,
+        _: Option<String>,
+        _: Option<String>,
+    ) {
+    }
     fn admin(&self, _: String, _: bool, _: Option<String>) {}
     fn admin_config(&self, _: String, _: Option<String>, _: Option<String>, _: Option<String>) {}
     fn admin_config_saved(&self, _: String, _: Option<String>) {}

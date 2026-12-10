@@ -79,6 +79,8 @@ pub struct Source {
     /// Goes into a public stream's call audio (D87): not whispers, not
     /// others' screen shares.
     public: bool,
+    /// Its loudness in that call audio (D118).
+    level: Leveler,
     /// Queued audio to wait for before playing ([`CUSHION`]).
     cushion: usize,
     /// Past the cushion; false again once the ring runs dry.
@@ -91,7 +93,7 @@ pub struct Source {
 
 impl Source {
     /// Into `out` at our volume, and into `stream` as sent, whatever we hear.
-    fn mix(&mut self, out: &mut [i16], deaf: bool, stream: Option<&mut [i16]>) {
+    fn mix(&mut self, out: &mut [i16], deaf: bool, stream: Option<&mut [i32]>) {
         let excess = self.rx.slots().saturating_sub(self.max_queue + out.len());
         for _ in 0..excess {
             let _ = self.rx.pop();
@@ -103,12 +105,16 @@ impl Source {
             self.playing = true;
         }
         let mut stream = stream.filter(|_| self.public);
+        let streaming = stream.is_some();
         let gain = if deaf { 0.0 } else { self.gain };
+        let level = self.level.gain();
+        let mut heard = 0.0f64;
         let len = out.len();
         let mut put = |i: usize, v: f32| {
             out[i] = out[i].saturating_add((v * gain) as i16);
             if let Some(s) = stream.as_deref_mut().and_then(|s| s.get_mut(i)) {
-                *s = s.saturating_add(v as i16);
+                *s = s.saturating_add((v * level) as i32);
+                heard += f64::from(v) * f64::from(v);
             }
         };
         let mut i = 0;
@@ -132,6 +138,137 @@ impl Source {
             self.playing = false;
             self.fade_in = FADE;
         }
+        if streaming {
+            self.level.update(heard, len);
+        }
+    }
+}
+
+/// Speech loudness in a public stream's call audio, as RMS dBFS (D118).
+const VOICE_DB: f32 = -20.0;
+/// App (game) audio sits 10 dB under the voices.
+const APP_DB: f32 = -30.0;
+/// Quieter than this is silence or noise: the gain holds.
+const GATE_DB: f32 = -50.0;
+
+fn mean_square(db: f32) -> f64 {
+    (32768.0 * 10f64.powf(f64::from(db) / 20.0)).powi(2)
+}
+
+/// A slow automatic level for one source of a public stream (D118). Each
+/// voice in the call audio, ours too, comes out equally loud whatever its
+/// sender's mic, and the share's app audio sits under them. Only what the
+/// stream hears; nobody in the call hears a difference.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Leveler {
+    target: f64,
+    max_gain: f32,
+    /// Smoothed mean square of what's loud enough to count; `None` until
+    /// it has heard something.
+    power: Option<f64>,
+}
+
+impl Leveler {
+    pub(crate) fn voice() -> Self {
+        Self::new(VOICE_DB, 8.0)
+    }
+
+    /// Our own mic: only ever turned down. Viewers hear us as our voice
+    /// settings send us to the call, or quieter, never with our room
+    /// noise turned up.
+    pub(crate) fn own() -> Self {
+        Self::new(VOICE_DB, 1.0)
+    }
+
+    pub(crate) fn app() -> Self {
+        Self::new(APP_DB, 2.0)
+    }
+
+    fn new(db: f32, max_gain: f32) -> Self {
+        Self {
+            target: mean_square(db),
+            max_gain,
+            power: None,
+        }
+    }
+
+    pub(crate) fn gain(&self) -> f32 {
+        // Unity until it has heard something.
+        self.power.map_or(1.0, |p| {
+            ((self.target / p).sqrt() as f32).clamp(1.0 / 8.0, self.max_gain)
+        })
+    }
+
+    /// Takes in `n` samples whose squares sum to `sum_sq`. Speech is
+    /// averaged over about a second either way, so it's the voice's average
+    /// that reaches the target, not its loudest syllables; [`Limiter`]
+    /// catches the peaks. Only speech counts: under [`GATE_DB`], or 10 dB
+    /// under the voice's own level (EBU R128's relative gate) (a gate's hang-over, breaths, the room),
+    /// it's left out, or it would read as a quiet voice and get turned up.
+    pub(crate) fn update(&mut self, sum_sq: f64, n: usize) {
+        if n == 0 {
+            return;
+        }
+        let ms = sum_sq / n as f64;
+        if ms < mean_square(GATE_DB) {
+            return;
+        }
+        let Some(power) = &mut self.power else {
+            self.power = Some(ms);
+            return;
+        };
+        if ms < *power * 0.1 {
+            return;
+        }
+        let a = 1.0 - (-(n as f64) / f64::from(RATE)).exp();
+        *power += (ms - *power) * a;
+    }
+
+    /// Measures `samples` and scales them in place.
+    pub(crate) fn apply(&mut self, samples: &mut [i16]) {
+        let sum = samples.iter().map(|&x| f64::from(x).powi(2)).sum();
+        self.update(sum, samples.len());
+        let g = self.gain();
+        for s in samples {
+            *s = (f32::from(*s) * g).clamp(-32768.0, 32767.0) as i16;
+        }
+    }
+}
+
+/// Keeps a public stream's call audio under -1 dBFS (D118): turned down at
+/// once when a frame would clip, back up over ~300 ms.
+pub(crate) struct Limiter {
+    gain: f32,
+}
+
+impl Default for Limiter {
+    fn default() -> Self {
+        Self { gain: 1.0 }
+    }
+}
+
+impl Limiter {
+    const CEILING: f32 = 32767.0 * 0.89;
+
+    pub(crate) fn process(&mut self, mix: &[i32], out: &mut [i16]) {
+        let peak = mix.iter().map(|x| x.unsigned_abs()).max().unwrap_or(0) as f32;
+        let most = if peak > 0.0 {
+            Self::CEILING / peak
+        } else {
+            1.0
+        };
+        let a = 1.0 - (-(mix.len() as f32) / (0.3 * RATE as f32)).exp();
+        let up = self.gain + (1.0 - self.gain) * a;
+        let up = if up > 0.999 { 1.0 } else { up };
+        let want = up.min(most);
+        // Down at once, so nothing clips; up in a ramp, so it doesn't click.
+        let from = if want < self.gain { want } else { self.gain };
+        let n = mix.len().max(1) as f32;
+        for (i, (o, &x)) in out.iter_mut().zip(mix).enumerate() {
+            let g = from + (want - from) * (i + 1) as f32 / n;
+            *o = (x as f32 * g).clamp(-32768.0, 32767.0) as i16;
+        }
+        self.gain = want;
     }
 }
 
@@ -147,7 +284,8 @@ pub struct Rt {
     /// The chime playing now, and how far into it we are.
     cue: Option<(Vec<i16>, usize)>,
     /// The call's mix for a public stream (D87), and a buffer to build it in.
-    stream: Option<(Producer<i16>, Vec<i16>)>,
+    /// Summed wide, so voices only clip in [`Limiter`].
+    stream: Option<(Producer<i32>, Vec<i32>)>,
 }
 
 /// A short sound in the call we're in.
@@ -276,7 +414,7 @@ pub struct Shared {
     /// [`PREVIEW_CAMERA`]; 0 for neither): its encoder puts what it sends in `screen`.
     pub preview: AtomicU8,
     /// Share id, the call-audio track's source, and the mix `render` makes for it (D87).
-    call_mix: Mutex<Option<(u64, NativeAudioSource, Consumer<i16>)>>,
+    call_mix: Mutex<Option<(u64, NativeAudioSource, Consumer<i32>)>>,
     /// The public stream we watch from its own room (D87).
     pub(crate) viewer: Mutex<Option<crate::room::Viewer>>,
 }
@@ -512,6 +650,7 @@ impl Shared {
             gain,
             max_queue: MAX_QUEUE + delay,
             public,
+            level: Leveler::voice(),
             cushion: CUSHION,
             playing: false,
             fade_in: 0,
@@ -685,6 +824,9 @@ fn dsp(shared: &Shared, mut near: Consumer<i16>, mut far: Consumer<i16>, stop: &
     let mut loopback: Option<Producer<i16>> = None;
     let mut own_board = shared.add_source(OWN_BOARD, "", Kind::Board);
     let mut board = [0i16; FRAME];
+    // Our voice in a public stream's call audio (D118).
+    let mut own_level = Leveler::own();
+    let mut limiter = Limiter::default();
     while !stop.load(Relaxed) {
         while far.slots() >= FRAME {
             reference
@@ -806,10 +948,15 @@ fn dsp(shared: &Shared, mut near: Consumer<i16>, mut far: Consumer<i16>, stop: &
             for _ in 0..rx.slots().saturating_sub(MAX_QUEUE) {
                 let _ = rx.pop();
             }
-            let mut mix = frame;
-            for m in &mut mix {
-                *m = m.saturating_add(rx.pop().unwrap_or(0));
+            let sum = frame.iter().map(|&x| f64::from(x).powi(2)).sum();
+            own_level.update(sum, FRAME);
+            let g = own_level.gain();
+            let mut wide = [0i32; FRAME];
+            for (w, &x) in wide.iter_mut().zip(&frame) {
+                *w = (f32::from(x) * g) as i32 + rx.pop().unwrap_or(0);
             }
+            let mut mix = [0i16; FRAME];
+            limiter.process(&wide, &mut mix);
             send(source, &mix, "call audio");
         }
         // Paced by the mic, like the mic: a clip only plays in a call, unmuted.
@@ -952,8 +1099,105 @@ mod tests {
         let mut out = [0i16; 4];
         shared.render(&mut out);
         assert_eq!(out, [0; 4]);
-        let mixed: Vec<i16> = std::iter::from_fn(|| rx.pop().ok()).collect();
+        let mixed: Vec<i32> = std::iter::from_fn(|| rx.pop().ok()).collect();
         assert_eq!(mixed, [1000; 4]);
+    }
+
+    #[test]
+    fn leveler_evens_out_loud_and_quiet_voices() {
+        let tone = |db: f32| {
+            let amp = (2.0 * mean_square(db)).sqrt() as f32;
+            (0..FRAME)
+                .map(|i| (amp * (i as f32 * 0.05).sin()) as i16)
+                .collect::<Vec<_>>()
+        };
+        let (mut loud, mut quiet) = (Leveler::voice(), Leveler::voice());
+        let (mut a, mut b) = (Vec::new(), Vec::new());
+        // 15 s: a quiet voice comes up over a few.
+        for _ in 0..1500 {
+            a = tone(-10.0);
+            b = tone(-34.0);
+            loud.apply(&mut a);
+            quiet.apply(&mut b);
+        }
+        assert!((dbfs(&a) - VOICE_DB).abs() < 1.0, "{}", dbfs(&a));
+        assert!((dbfs(&b) - VOICE_DB).abs() < 1.0, "{}", dbfs(&b));
+        // Silence doesn't wind the gain up.
+        let g = quiet.gain();
+        for _ in 0..500 {
+            quiet.apply(&mut [0; FRAME]);
+        }
+        assert_eq!(quiet.gain(), g);
+    }
+
+    #[test]
+    fn stream_mix_brings_quiet_voices_up_to_loud_ones() {
+        let shared = Shared::new(Arc::new(|| {}));
+        let (tx, mut rx) = RingBuffer::new(RING);
+        lock(&shared.rt).stream = Some((tx, Vec::new()));
+        let mut a = shared.add_source("a", "alice", Kind::Mic).unwrap();
+        for db in [-36.0f32, -26.0, -8.0] {
+            let amp = (2.0 * mean_square(db)).sqrt() as f32;
+            // Speech-like: 150 ms syllables, 100 ms gaps.
+            let mut heard = Vec::new();
+            for k in 0..1500 {
+                let on = (k % 25) < 15;
+                for i in 0..FRAME {
+                    let x = (amp * ((k * FRAME + i) as f32 * 0.05).sin()) as i16;
+                    let _ = a.push(if on { x } else { 0 });
+                }
+                let mut out = [0i16; FRAME];
+                shared.render(&mut out);
+                let got: Vec<i32> = std::iter::from_fn(|| rx.pop().ok()).collect();
+                if k >= 1000 && on {
+                    heard.extend(got.iter().map(|&x| x.clamp(-32768, 32767) as i16));
+                }
+            }
+            let out = dbfs(&heard);
+            assert!((out - VOICE_DB).abs() < 1.5, "{db} dBFS in, {out} dBFS out");
+        }
+    }
+
+    #[test]
+    fn leveler_leaves_out_noise_and_never_boosts_our_own_mic() {
+        let block = |db: f32| {
+            let amp = (2.0 * mean_square(db)).sqrt() as f32;
+            (0..FRAME)
+                .map(|i| (amp * (i as f32 * 0.05).sin()) as i16)
+                .collect::<Vec<_>>()
+        };
+        // Speech at -30 with room noise at -45 between words.
+        let (mut voice, mut own) = (Leveler::voice(), Leveler::own());
+        for k in 0..1500 {
+            let mut b = block(if k % 25 < 15 { -30.0 } else { -45.0 });
+            voice.apply(&mut b.clone());
+            own.apply(&mut b);
+        }
+        // The noise didn't count: +10 dB brings the speech to the target.
+        assert!(
+            (voice.gain() - 10f32.powf(0.5)).abs() < 0.2,
+            "{}",
+            voice.gain()
+        );
+        assert_eq!(own.gain(), 1.0);
+        let mut loud = Leveler::own();
+        for _ in 0..1500 {
+            loud.apply(&mut block(-8.0));
+        }
+        assert!(loud.gain() < 0.3, "{}", loud.gain());
+    }
+
+    #[test]
+    fn limiter_keeps_the_mix_from_clipping() {
+        let mut l = Limiter::default();
+        let mut out = [0i16; FRAME];
+        l.process(&[60_000; FRAME], &mut out);
+        assert!(out.iter().all(|&x| f32::from(x) <= Limiter::CEILING + 1.0));
+        // Quiet again: back to unity before long.
+        for _ in 0..200 {
+            l.process(&[1000; FRAME], &mut out);
+        }
+        assert_eq!(out[FRAME - 1], 1000);
     }
 
     #[test]

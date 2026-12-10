@@ -187,6 +187,16 @@ impl Client {
                     Event::PasswordSet { network, result } => {
                         listener.password_set(network, result.err())
                     }
+                    Event::StreamToken {
+                        network,
+                        room,
+                        result,
+                    } => match result {
+                        Ok((url, token)) => {
+                            listener.stream_token(network, room, Some(url), Some(token), None)
+                        }
+                        Err(e) => listener.stream_token(network, room, None, None, Some(e)),
+                    },
                     Event::Admin { network, result } => match result {
                         Ok(info) => listener.admin(network, info.edit_config, None),
                         Err(e) => listener.admin(network, false, Some(e)),
@@ -650,6 +660,12 @@ impl Client {
 
     pub fn leave_voice(&self, network: String) {
         self.net(network, NetCommand::LeaveVoice);
+    }
+
+    /// Asks for a token to watch the public stream in `room` (from
+    /// `parse_watch_link`): `Listener::stream_token` answers.
+    pub fn watch_stream(&self, network: String, room: String) {
+        self.net(network, NetCommand::StreamToken { room });
     }
 
     /// A guest makes an account and carries on as it; a failure comes as `notice`.
